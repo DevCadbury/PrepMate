@@ -1498,6 +1498,23 @@ router.get(
 router.get(
   "/progress/me",
   asyncHandler(async (req, res) => {
+    const now = new Date();
+    const currentYear = now.getUTCFullYear();
+    const requestedYear =
+      req.query.year === undefined ? null : Number(req.query.year);
+
+    if (
+      requestedYear !== null &&
+      (!Number.isInteger(requestedYear) ||
+        requestedYear < 1970 ||
+        requestedYear > currentYear)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Choose a valid activity year.",
+      });
+    }
+
     const [allSubmissions, acceptedSubmissions] = await Promise.all([
       CodingSubmission.find({ user: req.user._id })
         .select("problem status createdAt")
@@ -1547,18 +1564,46 @@ router.get(
       return acc;
     }, {});
 
+    const today = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+    );
+    const startDate = requestedYear
+      ? new Date(Date.UTC(requestedYear, 0, 1))
+      : new Date(today);
+    const endDate = requestedYear
+      ? requestedYear === currentYear
+        ? today
+        : new Date(Date.UTC(requestedYear, 11, 31))
+      : today;
+
+    if (requestedYear === null) {
+      startDate.setUTCDate(startDate.getUTCDate() - 83);
+    }
+
     const heatmap = [];
-    const days = 84;
-    for (let offset = days - 1; offset >= 0; offset -= 1) {
-      const date = new Date();
-      date.setHours(0, 0, 0, 0);
-      date.setDate(date.getDate() - offset);
+    for (
+      const date = new Date(startDate);
+      date <= endDate;
+      date.setUTCDate(date.getUTCDate() + 1)
+    ) {
       const key = toDateKey(date);
       heatmap.push({
         date: key,
         count: Number(heatmapLookup[key] || 0),
       });
     }
+
+    const availableYears = Array.from(
+      new Set([
+        currentYear,
+        ...allSubmissions
+          .map((submission) => new Date(submission.createdAt).getUTCFullYear())
+          .filter(
+            (year) =>
+              Number.isInteger(year) && year >= 1970 && year <= currentYear
+          ),
+      ])
+    ).sort((a, b) => b - a);
 
     res.json({
       success: true,
@@ -1572,6 +1617,7 @@ router.get(
           streak,
           difficultyBreakdown,
           heatmap,
+          availableYears,
         },
       },
     });

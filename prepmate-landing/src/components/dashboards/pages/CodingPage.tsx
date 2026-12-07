@@ -9,6 +9,8 @@ import {
   Heart,
   ListChecks,
   Loader2,
+  Maximize2,
+  Minimize2,
   MessageSquare,
   Play,
   PlusCircle,
@@ -159,6 +161,7 @@ interface CodingProgress {
     date: string;
     count: number;
   }>;
+  availableYears: number[];
 }
 
 interface CodingLanguage {
@@ -352,6 +355,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
   const [submissions, setSubmissions] = useState<CodingSubmission[]>([]);
   const [discussions, setDiscussions] = useState<CodingDiscussion[]>([]);
   const [progress, setProgress] = useState<CodingProgress | null>(null);
+  const [activityPeriod, setActivityPeriod] = useState("recent");
   const [languages, setLanguages] = useState<CodingLanguage[]>(FALLBACK_LANGUAGES);
 
   const [searchText, setSearchText] = useState("");
@@ -389,6 +393,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
   const [myProposals, setMyProposals] = useState<CodingProposal[]>([]);
   const [isLoadingProposals, setIsLoadingProposals] = useState(false);
   const [isSubmittingProposal, setIsSubmittingProposal] = useState(false);
+  const [isWorkspaceFullscreen, setIsWorkspaceFullscreen] = useState(false);
 
   const selectedProblemIdentifier = useMemo(() => {
     if (!selectedProblemId) return null;
@@ -400,6 +405,33 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
     const allTags = problems.flatMap((problem) => problem.tags || []);
     return Array.from(new Set(allTags)).sort((a, b) => a.localeCompare(b));
   }, [problems]);
+
+  const activityWeeks = useMemo(() => {
+    const days = progress?.heatmap || [];
+    const weekdayOffset = days.length
+      ? new Date(`${days[0].date}T00:00:00Z`).getUTCDay()
+      : 0;
+    const alignedDays: Array<(typeof days)[number] | null> = [
+      ...Array.from({ length: weekdayOffset }, () => null),
+      ...days,
+    ];
+    const weeks: Array<Array<(typeof days)[number] | null>> = [];
+    for (let index = 0; index < alignedDays.length; index += 7) {
+      weeks.push(alignedDays.slice(index, index + 7));
+    }
+    return weeks;
+  }, [progress?.heatmap]);
+
+  const activityYears = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          new Date().getUTCFullYear(),
+          ...(progress?.availableYears || []),
+        ])
+      ).sort((left, right) => right - left),
+    [progress?.availableYears]
+  );
 
   const filteredProblems = useMemo(() => {
     if (statusFilter === "all") {
@@ -441,10 +473,11 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
     }
   }, []);
 
-  const fetchProgress = useCallback(async () => {
+  const fetchProgress = useCallback(async (period: string) => {
     try {
+      const query = period === "recent" ? "" : `?year=${encodeURIComponent(period)}`;
       const response = await apiClient.get<ApiResponse<{ progress: CodingProgress }>>(
-        "/coding/progress/me"
+        `/coding/progress/me${query}`
       );
       setProgress(response.data.progress);
     } catch (error) {
@@ -561,9 +594,28 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
 
   useEffect(() => {
     void fetchLanguages();
-    void fetchProgress();
     void fetchMyProposals();
-  }, [fetchLanguages, fetchMyProposals, fetchProgress]);
+  }, [fetchLanguages, fetchMyProposals]);
+
+  useEffect(() => {
+    void fetchProgress(activityPeriod);
+  }, [activityPeriod, fetchProgress]);
+
+  useEffect(() => {
+    if (!isWorkspaceFullscreen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsWorkspaceFullscreen(false);
+    };
+
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [isWorkspaceFullscreen]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -714,7 +766,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
 
       await Promise.all([
         refreshProblemSubmissions(),
-        fetchProgress(),
+        fetchProgress(activityPeriod),
         fetchProblems(),
         refreshProblemDetail(),
       ]);
@@ -962,25 +1014,68 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
             </p>
           </div>
 
-          {(progress?.heatmap || []).slice(-84).length > 0 ? (
-            <div className="rounded-xl border border-white/80 bg-white/70 px-3 py-2 backdrop-blur-sm">
-              <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                Activity · 12 weeks
+          <div className="w-full rounded-xl border border-white/80 bg-white/70 p-3 backdrop-blur-sm lg:max-w-[230px]">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                Coding activity
               </p>
-              <div className="grid grid-cols-14 gap-1">
-                {(progress?.heatmap || []).slice(-84).map((entry) => (
-                  <div
-                    key={entry.date}
-                    className={cn(
-                      "h-2 w-2 rounded-[3px]",
-                      heatmapClass(entry.count)
-                    )}
-                    title={`${entry.date}: ${entry.count} accepted`}
-                  />
-                ))}
-              </div>
+              <Select value={activityPeriod} onValueChange={setActivityPeriod}>
+                <SelectTrigger className="h-8 w-36 border-slate-200 bg-white text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="recent">Last 12 weeks</SelectItem>
+                  {activityYears.map((year) => (
+                    <SelectItem key={year} value={String(year)}>
+                      {year}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
-          ) : null}
+            <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+              {activityWeeks.length ? (
+                activityWeeks.map((week, index) => (
+                  <div
+                    key={`${week.find((entry) => entry)?.date || "start"}-${index}`}
+                    className="grid grid-cols-[48px_repeat(7,minmax(0,1fr))] items-center gap-1"
+                  >
+                    <span className="truncate text-[9px] text-slate-400">
+                      {week.find((entry) => entry)?.date.slice(5)}
+                    </span>
+                    {week.map((entry, dayIndex) => (
+                      entry ? (
+                        <div
+                          key={entry.date}
+                          className={cn(
+                            "h-3 w-3 rounded-[3px]",
+                            heatmapClass(entry.count)
+                          )}
+                          title={`${entry.date}: ${entry.count} accepted`}
+                        />
+                      ) : (
+                        <div key={`empty-${index}-${dayIndex}`} />
+                      )
+                    ))}
+                  </div>
+                ))
+              ) : (
+                <p className="py-2 text-xs text-slate-500">
+                  {progress
+                    ? "No activity recorded for this period."
+                    : "Loading activity..."}
+                </p>
+              )}
+            </div>
+            <div className="mt-2 flex items-center justify-between text-[9px] text-slate-400">
+              <span>{activityPeriod === "recent" ? "Weekly view" : "Daily submissions"}</span>
+              <span className="flex items-center gap-1">
+                Less <i className="h-2 w-2 rounded-sm bg-slate-100" />
+                <i className="h-2 w-2 rounded-sm bg-emerald-300" />
+                <i className="h-2 w-2 rounded-sm bg-emerald-600" /> More
+              </span>
+            </div>
+          </div>
         </div>
 
         <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
@@ -1415,8 +1510,19 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
         </CardContent>
       </Card>
 
-      <div className="grid items-start gap-6 xl:grid-cols-[380px_1fr]">
-        <Card className="overflow-hidden border-slate-200 shadow-sm">
+      <div
+        className={cn(
+          "grid items-start gap-6 xl:grid-cols-[380px_1fr]",
+          isWorkspaceFullscreen &&
+            "fixed inset-0 z-50 h-screen grid-cols-1 gap-0 overflow-auto bg-white p-2"
+        )}
+      >
+        <Card
+          className={cn(
+            "overflow-hidden border-slate-200 shadow-sm",
+            isWorkspaceFullscreen && "hidden"
+          )}
+        >
           <CardHeader className="border-b border-slate-100 bg-slate-50/70 pb-4">
             <CardTitle className="text-base font-semibold text-slate-900">
               Problem Set
@@ -1571,8 +1677,13 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
           </CardContent>
         </Card>
 
-        <Card className="overflow-hidden border-slate-200 shadow-sm">
-          <CardHeader className="border-b border-slate-100 bg-slate-50/70 pb-4">
+        <Card
+          className={cn(
+            "overflow-hidden border-slate-200 shadow-sm",
+            isWorkspaceFullscreen && "flex h-full min-h-0 flex-col"
+          )}
+        >
+          <CardHeader className="shrink-0 border-b border-slate-100 bg-slate-50/70 pb-4">
             {selectedProblem ? (
               <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                 <div className="space-y-1">
@@ -1598,7 +1709,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                   </p>
                 </div>
 
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {(selectedProblem.tags || []).map((tag) => (
                     <Badge
                       key={`${selectedProblem.id}-top-${tag}`}
@@ -1608,6 +1719,31 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                       {tag}
                     </Badge>
                   ))}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 border-slate-200 bg-white"
+                    onClick={() =>
+                      setIsWorkspaceFullscreen((isFullscreen) => !isFullscreen)
+                    }
+                    aria-label={
+                      isWorkspaceFullscreen
+                        ? "Exit full-screen workspace"
+                        : "Open full-screen workspace"
+                    }
+                    title={
+                      isWorkspaceFullscreen
+                        ? "Exit full screen (Esc)"
+                        : "Open full screen"
+                    }
+                  >
+                    {isWorkspaceFullscreen ? (
+                      <Minimize2 className="mr-1.5 h-4 w-4" />
+                    ) : (
+                      <Maximize2 className="mr-1.5 h-4 w-4" />
+                    )}
+                    {isWorkspaceFullscreen ? "Exit full screen" : "Full screen"}
+                  </Button>
                 </div>
               </div>
             ) : (
@@ -1617,7 +1753,12 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
             )}
           </CardHeader>
 
-          <CardContent className="p-4">
+          <CardContent
+            className={cn(
+              "p-4",
+              isWorkspaceFullscreen && "min-h-0 flex-1 overflow-y-auto"
+            )}
+          >
             {isLoadingWorkspace ? (
               <div className="flex min-h-[280px] items-center justify-center text-sm text-slate-500 sm:min-h-[360px]">
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
