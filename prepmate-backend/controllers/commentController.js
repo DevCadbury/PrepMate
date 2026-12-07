@@ -136,6 +136,30 @@ const replyToComment = async (req, res) => {
   }
 };
 
+const toggleReplyLike = async (req, res) => {
+  try {
+    const result = await commentService.toggleReplyLike({
+      commentId: req.params.commentId,
+      replyId: req.params.replyId,
+      userId: req.user.id,
+    });
+
+    return res.json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    const handled = handleServiceError(res, error);
+    if (handled) return handled;
+
+    console.error("Error liking reply:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
+
 const updateComment = async (req, res) => {
   try {
     const comment = await commentService.editComment({
@@ -245,6 +269,7 @@ module.exports = {
   createComment,
   toggleCommentLike,
   replyToComment,
+  toggleReplyLike,
   updateComment,
   removeComment,
   getCommentsByUser,

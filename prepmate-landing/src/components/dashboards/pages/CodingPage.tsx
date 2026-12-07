@@ -999,16 +999,22 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
               Last 12 Weeks
             </p>
             <div className="grid grid-cols-14 gap-1">
-              {(progress?.heatmap || []).slice(-84).map((entry) => (
-                <div
-                  key={entry.date}
-                  className={cn(
-                    "h-2.5 w-2.5 rounded-[3px]",
-                    heatmapClass(entry.count)
-                  )}
-                  title={`${entry.date}: ${entry.count} accepted`}
-                />
-              ))}
+              {(progress?.heatmap || []).slice(-84).length ? (
+                (progress?.heatmap || []).slice(-84).map((entry) => (
+                  <div
+                    key={entry.date}
+                    className={cn(
+                      "h-2.5 w-2.5 rounded-[3px]",
+                      heatmapClass(entry.count)
+                    )}
+                    title={`${entry.date}: ${entry.count} accepted`}
+                  />
+                ))
+              ) : (
+                <p className="col-span-14 py-2 text-xs text-slate-500">
+                  Your activity will appear here after your first submission.
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -1164,7 +1170,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                 onChange={(event) =>
                   setProposalForm((prev) => ({ ...prev, description: event.target.value }))
                 }
-                placeholder="Describe the problem statement"
+                placeholder="Describe the task, required output, and any important assumptions."
                 className="min-h-[120px] border-slate-200"
               />
 
@@ -1174,7 +1180,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                   onChange={(event) =>
                     setProposalForm((prev) => ({ ...prev, inputFormat: event.target.value }))
                   }
-                  placeholder="Input format"
+                  placeholder="Input format&#10;e.g. First line: n. Second line: n space-separated integers."
                   className="min-h-[90px] border-slate-200"
                 />
                 <Textarea
@@ -1182,7 +1188,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                   onChange={(event) =>
                     setProposalForm((prev) => ({ ...prev, outputFormat: event.target.value }))
                   }
-                  placeholder="Output format"
+                  placeholder="Output format&#10;e.g. Print the result as a single integer."
                   className="min-h-[90px] border-slate-200"
                 />
               </div>
@@ -1192,7 +1198,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                 onChange={(event) =>
                   setProposalForm((prev) => ({ ...prev, constraints: event.target.value }))
                 }
-                placeholder="Constraints (one per line)"
+                placeholder="Constraints (one per line)&#10;e.g. 1 <= n <= 100000"
                 className="min-h-[90px] border-slate-200"
               />
 
@@ -1209,7 +1215,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                   onChange={(event) =>
                     setProposalForm((prev) => ({ ...prev, sampleInput: event.target.value }))
                   }
-                  placeholder="Sample input"
+                  placeholder="Sample input&#10;e.g.&#10;4&#10;2 7 11 15"
                   className="min-h-[80px] border-slate-200"
                 />
                 <Textarea
@@ -1217,7 +1223,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                   onChange={(event) =>
                     setProposalForm((prev) => ({ ...prev, sampleOutput: event.target.value }))
                   }
-                  placeholder="Sample output"
+                  placeholder="Sample output&#10;e.g.&#10;0 1"
                   className="min-h-[80px] border-slate-200"
                 />
               </div>
@@ -1243,7 +1249,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                       publicCasesJson: event.target.value,
                     }))
                   }
-                  placeholder='Public tests JSON: [{"input":"...","expectedOutput":"..."}]'
+                  placeholder={'Public tests JSON (optional):\n[{"input":"1 2","expectedOutput":"3"}]'}
                   className="min-h-[110px] border-slate-200 font-mono text-xs"
                 />
                 <Textarea
@@ -1254,7 +1260,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                       hiddenCasesJson: event.target.value,
                     }))
                   }
-                  placeholder='Hidden tests JSON: [{"input":"...","expectedOutput":"..."}]'
+                  placeholder={'Hidden tests JSON (required):\n[{"input":"3 5","expectedOutput":"8"}]'}
                   className="min-h-[110px] border-slate-200 font-mono text-xs"
                 />
               </div>
@@ -1274,7 +1280,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                       starterJavascript: event.target.value,
                     }))
                   }
-                  placeholder="Starter code: JavaScript"
+                  placeholder={"Starter code: JavaScript\n// Read input from stdin and print the result"}
                   className="min-h-[100px] border-slate-200 font-mono text-xs"
                 />
                 <Textarea
@@ -1285,7 +1291,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                       starterPython: event.target.value,
                     }))
                   }
-                  placeholder="Starter code: Python"
+                  placeholder={"Starter code: Python\n# Read input from stdin and print the result"}
                   className="min-h-[100px] border-slate-200 font-mono text-xs"
                 />
                 <Textarea
@@ -1293,7 +1299,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                   onChange={(event) =>
                     setProposalForm((prev) => ({ ...prev, starterJava: event.target.value }))
                   }
-                  placeholder="Starter code: Java"
+                  placeholder={"Starter code: Java\n// Include a main method that reads stdin"}
                   className="min-h-[100px] border-slate-200 font-mono text-xs"
                 />
                 <Textarea
@@ -1301,7 +1307,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                   onChange={(event) =>
                     setProposalForm((prev) => ({ ...prev, starterCpp: event.target.value }))
                   }
-                  placeholder="Starter code: C++"
+                  placeholder={"Starter code: C++\n// Read input from stdin and print the result"}
                   className="min-h-[100px] border-slate-200 font-mono text-xs"
                 />
                 <Textarea
@@ -1309,7 +1315,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                   onChange={(event) =>
                     setProposalForm((prev) => ({ ...prev, starterC: event.target.value }))
                   }
-                  placeholder="Starter code: C"
+                  placeholder={"Starter code: C\n// Read input from stdin and print the result"}
                   className="min-h-[100px] border-slate-200 font-mono text-xs"
                 />
               </div>
@@ -1347,17 +1353,14 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
             </div>
           ) : null}
 
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              My Proposals
-            </p>
-            {isLoadingProposals ? (
-              <div className="text-sm text-slate-500">Loading submissions...</div>
-            ) : myProposals.length === 0 ? (
-              <div className="text-sm text-slate-500">
-                You have not submitted any coding question yet.
-              </div>
-            ) : (
+          {isLoadingProposals || myProposals.length > 0 ? (
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                My proposals
+              </p>
+              {isLoadingProposals ? (
+                <div className="text-sm text-slate-500">Loading submissions...</div>
+              ) : (
               <div className="grid gap-2 md:grid-cols-2">
                 {myProposals.slice(0, 6).map((proposal) => (
                   <div
@@ -1388,8 +1391,9 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                   </div>
                 ))}
               </div>
-            )}
-          </div>
+              )}
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -1459,15 +1463,29 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
           </CardHeader>
 
           <CardContent className="p-0">
-            <ScrollArea className="h-[560px]">
+            <ScrollArea className="h-[420px] xl:h-[560px]">
               {isLoadingProblems ? (
                 <div className="flex items-center justify-center py-10 text-sm text-slate-500">
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   Loading problems...
                 </div>
               ) : filteredProblems.length === 0 ? (
-                <div className="px-4 py-10 text-center text-sm text-slate-500">
-                  No problems matched the current filters.
+                <div className="px-4 py-10 text-center">
+                  <p className="text-sm text-slate-600">
+                    {problems.length === 0
+                      ? "No published problems yet. Be the first to contribute."
+                      : "No problems matched the current filters."}
+                  </p>
+                  {problems.length === 0 ? (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="mt-2"
+                      onClick={() => setIsProposalPanelOpen(true)}
+                    >
+                      Propose a coding question
+                    </Button>
+                  ) : null}
                 </div>
               ) : (
                 <div className="divide-y divide-slate-100">
@@ -1583,17 +1601,38 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
 
           <CardContent className="p-4">
             {isLoadingWorkspace ? (
-              <div className="flex h-[560px] items-center justify-center text-sm text-slate-500">
+              <div className="flex min-h-[280px] items-center justify-center text-sm text-slate-500 sm:min-h-[360px]">
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 Loading workspace...
               </div>
             ) : !selectedProblem ? (
-              <div className="flex h-[560px] flex-col items-center justify-center gap-3 text-center text-slate-500">
-                <ListChecks className="h-10 w-10 text-slate-300" />
-                <p className="max-w-sm text-sm">
-                  Pick a problem from the list to view details, code in Monaco,
-                  run custom input, and submit against hidden test cases.
+              <div className="flex min-h-[280px] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 px-6 text-center sm:min-h-[360px]">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-sky-100 text-sky-700">
+                  <ListChecks className="h-6 w-6" />
+                </div>
+                <h3 className="text-base font-semibold text-slate-900">
+                  {problems.length === 0
+                    ? "The problem bank is ready for its first contribution"
+                    : "Choose a challenge to get started"}
+                </h3>
+                <p className="max-w-sm text-sm leading-6 text-slate-500">
+                  {problems.length === 0
+                    ? "Published coding problems will appear here. You can help grow the bank by proposing a question with examples and test cases."
+                    : "Select a problem from the list to read the prompt, write a solution, run it against sample input, and review your submissions."}
                 </p>
+                {problems.length === 0 ? (
+                  <Button
+                    variant="outline"
+                    className="mt-1 border-sky-200 bg-white text-sky-700"
+                    onClick={() => {
+                      setIsProposalPanelOpen(true);
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                  >
+                    <PlusCircle className="mr-2 h-4 w-4" />
+                    Contribute a question
+                  </Button>
+                ) : null}
               </div>
             ) : (
               <div className="grid gap-4 xl:grid-cols-[minmax(320px,44%)_1fr]">

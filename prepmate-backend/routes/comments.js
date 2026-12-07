@@ -24,6 +24,15 @@ router.post("/:commentId/like", authenticateToken, commentController.toggleComme
 // @access  Private
 router.post("/:commentId/reply", authenticateToken, commentController.replyToComment);
 
+// @desc    Like/unlike a reply
+// @route   POST /api/comments/:commentId/replies/:replyId/like
+// @access  Private
+router.post(
+  "/:commentId/replies/:replyId/like",
+  authenticateToken,
+  commentController.toggleReplyLike
+);
+
 // @desc    Edit a comment
 // @route   PUT /api/comments/:commentId
 // @access  Private

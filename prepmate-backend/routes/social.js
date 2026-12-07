@@ -4,6 +4,7 @@ const mongoose = require("mongoose");
 // Removed asyncHandler dependency
 const { authenticateToken } = require("../middleware/auth");
 const Post = require("../models/Post");
+const Comment = require("../models/Comment");
 const User = require("../models/User");
 const Notification = require("../models/Notification");
 const cloudinary = require("cloudinary").v2;
@@ -89,6 +90,23 @@ const hasUserId = (list, userId) => {
 };
 
 const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
+
+const withCommentCounts = async (posts) => {
+  if (!posts.length) return posts;
+
+  const commentCounts = await Comment.aggregate([
+    { $match: { post: { $in: posts.map((post) => post._id) } } },
+    { $group: { _id: "$post", count: { $sum: 1 } } },
+  ]);
+  const countsByPostId = new Map(
+    commentCounts.map((entry) => [entry._id.toString(), entry.count])
+  );
+
+  return posts.map((post) => ({
+    ...post.toJSON(),
+    commentCount: countsByPostId.get(post._id.toString()) || 0,
+  }));
+};
 
 const appendFollowRequestAction = async ({
   ownerId,
@@ -978,10 +996,11 @@ router.get("/questions", authenticateToken, async (req, res) => {
       .populate("user", "name username profilePicture")
       .sort({ createdAt: -1 })
       .limit(limit);
+    const questionsWithCommentCounts = await withCommentCounts(questions);
 
     res.json({
       success: true,
-      data: { questions },
+      data: { questions: questionsWithCommentCounts },
     });
   } catch (error) {
     logger.error("Error fetching questions:", error);
@@ -1089,6 +1108,39 @@ router.get("/trending", authenticateToken, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch trending topics.",
+    });
+  }
+});
+
+router.get("/trending/:topic/posts", authenticateToken, async (req, res) => {
+  try {
+    const topic = String(req.params.topic || "").trim();
+    if (!topic) {
+      return res.status(400).json({
+        success: false,
+        message: "A topic is required.",
+      });
+    }
+
+    const posts = await Post.find({
+      status: "active",
+      visibility: "public",
+      tags: { $in: [new RegExp(`^${escapeRegExp(topic)}$`, "i")] },
+    })
+      .populate("user", "name username profilePicture")
+      .sort({ createdAt: -1 })
+      .limit(30);
+    const postsWithCommentCounts = await withCommentCounts(posts);
+
+    res.json({
+      success: true,
+      data: { posts: postsWithCommentCounts },
+    });
+  } catch (error) {
+    logger.error("Error fetching trending topic posts:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch posts for this topic.",
     });
   }
 });
@@ -1514,7 +1566,7 @@ router.put(
         });
       }
 
-      const { content, visibility, tags, hashtags } = req.body;
+      const { content, title, visibility, tags, hashtags } = req.body;
 
       // Store original content for edit history
       if (!post.isEdited) {
@@ -1523,6 +1575,9 @@ router.put(
       }
 
       post.content = content;
+      if (typeof title === "string" && post.type === "question") {
+        post.title = title.trim().slice(0, 160);
+      }
       post.editedAt = new Date();
       if (visibility) post.visibility = visibility;
       if (tags) post.tags = tags.map((tag) => tag.toLowerCase().trim());

@@ -5,57 +5,26 @@ import {
   MessageCircle,
   Plus,
   Send,
-  ThumbsUp,
 } from "lucide-react";
 import { apiClient } from "../../../lib/apiClient";
-import { Avatar, AvatarFallback, AvatarImage } from "../../ui/avatar";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Card, CardContent } from "../../ui/card";
 import { Input } from "../../ui/input";
 import { Textarea } from "../../ui/textarea";
-
-interface CommunityQuestion {
-  _id?: string;
-  id?: string;
-  title: string;
-  content: string;
-  tags?: string[];
-  user?: {
-    name?: string;
-    username?: string;
-    profilePicture?: string;
-  };
-  comments?: unknown[];
-  commentCount?: number;
-  likeCount?: number;
-  likes?: unknown[];
-  createdAt?: string;
-}
+import CommunityPostCard, { CommunityPost } from "./CommunityPostCard";
 
 interface QuestionsResponse {
   success: boolean;
   message?: string;
-  data: { questions: CommunityQuestion[]; question?: CommunityQuestion };
+  data: { questions: CommunityPost[]; question?: CommunityPost };
 }
 
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Something went wrong. Please try again.";
 
-const formatDate = (date?: string) => {
-  if (!date) return "Just now";
-  const parsedDate = new Date(date);
-  return Number.isNaN(parsedDate.getTime())
-    ? "Just now"
-    : parsedDate.toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: parsedDate.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
-      });
-};
-
 const QuestionsPage: React.FC<{ user: any }> = ({ user }) => {
-  const [questions, setQuestions] = useState<CommunityQuestion[]>([]);
+  const [questions, setQuestions] = useState<CommunityPost[]>([]);
   const [title, setTitle] = useState("");
   const [details, setDetails] = useState("");
   const [tagsText, setTagsText] = useState("");
@@ -118,6 +87,22 @@ const QuestionsPage: React.FC<{ user: any }> = ({ user }) => {
     } finally {
       setIsPosting(false);
     }
+  };
+
+  const currentUserId = String(user?._id || user?.id || "");
+  const updateQuestion = (updatedPost: CommunityPost) => {
+    const updatedId = updatedPost._id || updatedPost.id;
+    setQuestions((current) =>
+      current.map((question) =>
+        (question._id || question.id) === updatedId ? updatedPost : question
+      )
+    );
+  };
+
+  const removeQuestion = (postId: string) => {
+    setQuestions((current) =>
+      current.filter((question) => (question._id || question.id) !== postId)
+    );
   };
 
   return (
@@ -263,66 +248,15 @@ const QuestionsPage: React.FC<{ user: any }> = ({ user }) => {
         </div>
       ) : questions.length > 0 ? (
         <div className="space-y-3">
-          {questions.map((question) => {
-            const name = question.user?.name || question.user?.username || "Community member";
-            const initials = name
-              .split(/\s+/)
-              .map((part) => part[0])
-              .join("")
-              .slice(0, 2)
-              .toUpperCase();
-            const id = question._id || question.id || `${question.title}-${question.createdAt}`;
-            const answerCount = question.commentCount ?? question.comments?.length ?? 0;
-            const likeCount = question.likeCount ?? question.likes?.length ?? 0;
-
-            return (
-              <Card key={id} className="border-slate-200 shadow-sm transition-shadow hover:shadow-md">
-                <CardContent className="p-5 sm:p-6">
-                  <div className="flex items-start gap-3">
-                    <Avatar className="h-10 w-10">
-                      <AvatarImage src={question.user?.profilePicture} alt={name} />
-                      <AvatarFallback>{initials || "CM"}</AvatarFallback>
-                    </Avatar>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className="text-sm font-semibold text-slate-900">{name}</span>
-                        <span className="text-xs text-slate-500">{formatDate(question.createdAt)}</span>
-                      </div>
-                      <h3 className="mt-3 text-lg font-semibold leading-snug text-slate-900">
-                        {question.title}
-                      </h3>
-                      <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-600">
-                        {question.content}
-                      </p>
-                      {question.tags?.length ? (
-                        <div className="mt-4 flex flex-wrap gap-2">
-                          {question.tags.map((tag) => (
-                            <Badge
-                              key={`${id}-${tag}`}
-                              variant="secondary"
-                              className="bg-slate-100 text-slate-600"
-                            >
-                              #{tag}
-                            </Badge>
-                          ))}
-                        </div>
-                      ) : null}
-                      <div className="mt-4 flex items-center gap-5 border-t border-slate-100 pt-3 text-sm text-slate-500">
-                        <span className="inline-flex items-center gap-1.5">
-                          <MessageCircle className="h-4 w-4" />
-                          {answerCount} {answerCount === 1 ? "answer" : "answers"}
-                        </span>
-                        <span className="inline-flex items-center gap-1.5">
-                          <ThumbsUp className="h-4 w-4" />
-                          {likeCount} {likeCount === 1 ? "like" : "likes"}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
+          {questions.map((question) => (
+            <CommunityPostCard
+              key={question._id || question.id}
+              post={question}
+              currentUserId={currentUserId}
+              onUpdated={updateQuestion}
+              onDeleted={removeQuestion}
+            />
+          ))}
         </div>
       ) : !error ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">

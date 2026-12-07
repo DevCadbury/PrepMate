@@ -50,6 +50,7 @@ const getCommentsForPost = async ({ postId, page = 1, limit = 20, sort = "newest
   const [comments, totalComments] = await Promise.all([
     Comment.find({ post: postId })
       .populate("user", "name username profilePicture")
+      .populate("replies.user", "name username profilePicture")
       .sort(sortOptions)
       .skip(skip)
       .limit(normalizedLimit),
@@ -114,6 +115,30 @@ const addReply = async ({ commentId, content, userId }) => {
   await comment.populate("replies.user", "name username profilePicture");
 
   return { comment, reply };
+};
+
+const toggleReplyLike = async ({ commentId, replyId, userId }) => {
+  ensureObjectId(commentId, "Invalid comment ID");
+  ensureObjectId(replyId, "Invalid reply ID");
+
+  const comment = await getCommentOrThrow(commentId);
+  const reply = comment.replies.id(replyId);
+  if (!reply) {
+    throw createError(404, "Reply not found");
+  }
+
+  const likedIndex = reply.likes.findIndex(
+    (id) => id.toString() === userId.toString()
+  );
+  const isLiked = likedIndex === -1;
+  if (isLiked) {
+    reply.likes.push(userId);
+  } else {
+    reply.likes.splice(likedIndex, 1);
+  }
+
+  await comment.save();
+  return { isLiked, likeCount: reply.likes.length };
 };
 
 const editComment = async ({ commentId, content, userId }) => {
@@ -226,6 +251,7 @@ module.exports = {
   addComment,
   toggleLike,
   addReply,
+  toggleReplyLike,
   editComment,
   deleteComment,
   getUserComments,

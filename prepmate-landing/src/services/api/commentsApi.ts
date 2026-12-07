@@ -26,4 +26,17 @@ export const commentsApi = {
     });
     return payload?.data?.reply || payload?.reply || null;
   },
+
+  async toggleReplyLike(commentId: string, replyId: string) {
+    return apiClient.post<any>(`/comments/${commentId}/replies/${replyId}/like`);
+  },
+
+  async updateComment(commentId: string, content: string) {
+    const payload = await apiClient.put<any>(`/comments/${commentId}`, { content });
+    return payload?.data?.comment || payload?.comment || null;
+  },
+
+  async deleteComment(commentId: string) {
+    return apiClient.delete<any>(`/comments/${commentId}`);
+  },
 };
