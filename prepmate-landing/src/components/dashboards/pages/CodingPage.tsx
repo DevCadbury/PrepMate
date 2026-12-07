@@ -1098,11 +1098,11 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <div>
               <CardTitle className="text-base font-semibold text-slate-900">
-                Contribute a Coding Question
+                Contribute a coding question
               </CardTitle>
               <p className="mt-1 text-xs text-slate-500">
-                Any user can submit a problem. Admin approvals are required before
-                public publication.
+                Share a clear problem statement with examples and test cases. Your
+                contribution will be reviewed before it joins the public problem set.
               </p>
             </div>
             <Button
@@ -1113,7 +1113,7 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
               onClick={() => setIsProposalPanelOpen((prev) => !prev)}
             >
               <PlusCircle className="mr-2 h-4 w-4" />
-              {isProposalPanelOpen ? "Close Form" : "New Problem Proposal"}
+              {isProposalPanelOpen ? "Close form" : "Contribute a question"}
             </Button>
           </div>
         </CardHeader>
@@ -1196,6 +1196,13 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                 className="min-h-[90px] border-slate-200"
               />
 
+              <div className="border-t border-slate-200 pt-4">
+                <p className="text-sm font-semibold text-slate-800">Examples and test cases</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Add a sample that explains the expected result and hidden tests
+                  that validate edge cases.
+                </p>
+              </div>
               <div className="grid gap-3 md:grid-cols-2">
                 <Textarea
                   value={proposalForm.sampleInput}
@@ -1252,6 +1259,12 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                 />
               </div>
 
+              <div className="border-t border-slate-200 pt-4">
+                <p className="text-sm font-semibold text-slate-800">Starter code</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Provide starter code in at least one supported language.
+                </p>
+              </div>
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 <Textarea
                   value={proposalForm.starterJavascript}

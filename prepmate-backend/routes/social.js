@@ -967,6 +967,132 @@ router.get("/posts/debug/user/:userId", authenticateToken, async (req, res) => {
   }
 });
 
+router.get("/questions", authenticateToken, async (req, res) => {
+  try {
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+    const questions = await Post.find({
+      type: "question",
+      status: "active",
+      visibility: "public",
+    })
+      .populate("user", "name username profilePicture")
+      .sort({ createdAt: -1 })
+      .limit(limit);
+
+    res.json({
+      success: true,
+      data: { questions },
+    });
+  } catch (error) {
+    logger.error("Error fetching questions:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch questions.",
+    });
+  }
+});
+
+router.post("/questions", authenticateToken, async (req, res) => {
+  try {
+    const title = String(req.body.title || "").trim();
+    const content = String(req.body.content || "").trim();
+    const tags = Array.isArray(req.body.tags)
+      ? Array.from(
+          new Set(
+            req.body.tags
+              .map((tag) => String(tag || "").trim().toLowerCase())
+              .filter(Boolean)
+          )
+        ).slice(0, 10)
+      : [];
+
+    if (!title || title.length > 160) {
+      return res.status(400).json({
+        success: false,
+        message: "A question title of 1 to 160 characters is required.",
+      });
+    }
+
+    if (!content || content.length > 5000) {
+      return res.status(400).json({
+        success: false,
+        message: "Question details of 1 to 5000 characters are required.",
+      });
+    }
+
+    const question = await Post.create({
+      user: req.user._id,
+      title,
+      content,
+      type: "question",
+      visibility: "public",
+      category: "education",
+      tags,
+    });
+    await question.populate("user", "name username profilePicture");
+
+    res.status(201).json({
+      success: true,
+      message: "Question posted successfully.",
+      data: { question },
+    });
+  } catch (error) {
+    logger.error("Error creating question:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to post question.",
+    });
+  }
+});
+
+router.get("/trending", authenticateToken, async (req, res) => {
+  try {
+    const limit = Math.min(12, Math.max(1, Number(req.query.limit) || 6));
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const topics = await Post.aggregate([
+      {
+        $match: {
+          status: "active",
+          visibility: "public",
+          createdAt: { $gte: since },
+          tags: { $exists: true, $ne: [] },
+        },
+      },
+      { $unwind: "$tags" },
+      {
+        $group: {
+          _id: { $toLower: "$tags" },
+          postCount: { $sum: 1 },
+          questionCount: {
+            $sum: { $cond: [{ $eq: ["$type", "question"] }, 1, 0] },
+          },
+        },
+      },
+      { $sort: { postCount: -1, _id: 1 } },
+      { $limit: limit },
+      {
+        $project: {
+          _id: 0,
+          name: "$_id",
+          postCount: 1,
+          questionCount: 1,
+        },
+      },
+    ]);
+
+    res.json({
+      success: true,
+      data: { topics },
+    });
+  } catch (error) {
+    logger.error("Error fetching trending topics:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch trending topics.",
+    });
+  }
+});
+
 // @desc    Get feed posts (posts from followed users + own posts)
 // @route   GET /api/social/posts/feed
 // @access  Private

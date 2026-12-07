@@ -63,6 +63,11 @@ const postSchema = new mongoose.Schema(
       trim: true,
       maxlength: 5000,
     },
+    title: {
+      type: String,
+      trim: true,
+      maxlength: 160,
+    },
     type: {
       type: String,
       enum: [
