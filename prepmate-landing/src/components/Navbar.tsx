@@ -11,6 +11,9 @@ import { useAuth } from "../contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "./ui/toast";
 
+const AI_INTERVIEW_URL =
+  "https://ai.studio/apps/5e859e8d-3632-4d9c-9426-c1eb50d2210b?fullscreenApplet=true";
+
 interface NavbarProps {
   onSignIn: () => void;
   onGetStarted: () => void;
@@ -85,13 +88,15 @@ const Navbar: React.FC<NavbarProps> = ({ onSignIn, onGetStarted }) => {
         <div className="hidden md:flex items-center space-x-3">
           {isAuthenticated ? (
             <>
-              <button
-                onClick={() => navigate("/ai-companion")}
+              <a
+                href={AI_INTERVIEW_URL}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="flex items-center space-x-2 px-4 py-2 rounded-full bg-purple-50 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/60 text-sm font-bold transition-all duration-200"
               >
                 <SparklesIcon className="h-4 w-4" />
                 <span>AI Interview</span>
-              </button>
+              </a>
 
               {/* Go to Dashboard Button */}
               <button
@@ -210,16 +215,16 @@ const Navbar: React.FC<NavbarProps> = ({ onSignIn, onGetStarted }) => {
                     </p>
                     <p className="text-xs text-muted-foreground">{user?.email}</p>
                   </div>
-                  <button
-                    onClick={() => {
-                      navigate("/ai-companion");
-                      setIsOpen(false);
-                    }}
+                  <a
+                    href={AI_INTERVIEW_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setIsOpen(false)}
                     className="w-full flex items-center justify-center space-x-2 px-4 py-3 rounded-2xl bg-purple-50 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-bold"
                   >
                     <SparklesIcon className="h-5 w-5" />
                     <span>AI Interview</span>
-                  </button>
+                  </a>
                   <button
                     onClick={() => {
                       navigate("/dashboard");

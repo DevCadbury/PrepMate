@@ -39,6 +39,9 @@ import {
 } from "../ui/dropdown-menu";
 import { apiClient } from "../../lib/apiClient";
 
+const AI_INTERVIEW_URL =
+  "https://ai.studio/apps/5e859e8d-3632-4d9c-9426-c1eb50d2210b?fullscreenApplet=true";
+
 // Import page components
 import FeedPage from "./pages/FeedPage";
 import TrendingPage from "./pages/TrendingPage";
@@ -832,7 +835,7 @@ const StudentDashboard: React.FC<StudentDashboardProps> = ({ onLogout }) => {
         navigate("/follow-requests");
         break;
       case "ai-companion":
-        navigate("/ai-companion");
+        window.open(AI_INTERVIEW_URL, "_blank", "noopener,noreferrer");
         break;
       case "profile":
         navigate("/profile");
@@ -866,13 +869,23 @@ const StudentDashboard: React.FC<StudentDashboardProps> = ({ onLogout }) => {
         return <FollowRequestsPage />;
       case "ai-companion":
         return (
-          <iframe
-            title="AI Interview"
-            src="https://ai.studio/apps/5e859e8d-3632-4d9c-9426-c1eb50d2210b?fullscreenApplet=true"
-            allow="camera; microphone; autoplay; fullscreen; clipboard-read; clipboard-write"
-            allowFullScreen
-            className="block h-[calc(100vh_-_4rem)] w-[calc(100%_+_2rem)] -m-4 border-0 md:w-[calc(100%_+_3rem)] md:-m-6"
-          />
+          <div className="flex min-h-[calc(100vh-8rem)] items-center justify-center">
+            <section className="max-w-lg rounded-2xl border bg-card p-8 text-center shadow-sm">
+              <SparklesIcon className="mx-auto mb-4 h-10 w-10 text-primary" />
+              <h1 className="mb-2 text-2xl font-bold">AI Interview</h1>
+              <p className="mb-6 text-muted-foreground">
+                Open the AI interview in a new tab to start your session.
+              </p>
+              <a
+                href={AI_INTERVIEW_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center rounded-md bg-primary px-5 py-3 font-medium text-primary-foreground hover:bg-primary/90"
+              >
+                Open AI Interview
+              </a>
+            </section>
+          </div>
         );
       case "profile":
         return <ProfilePage username={urlParams.username} />;
