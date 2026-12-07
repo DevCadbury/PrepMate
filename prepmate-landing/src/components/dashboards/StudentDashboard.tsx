@@ -47,7 +47,6 @@ import CodingPage from "./pages/CodingPage";
 import ChatPage from "./pages/ChatPage";
 import ProfilePage from "./pages/ProfilePage";
 import SettingsPage from "./pages/SettingsPage";
-import AICompanionPage from "./pages/AICompanionPage";
 import FollowRequestsPage from "./pages/FollowRequestsPage";
 
 interface User {
@@ -780,7 +779,7 @@ const StudentDashboard: React.FC<StudentDashboardProps> = ({ onLogout }) => {
     { id: "coding", name: "Coding", icon: CodeBracketIcon },
     { id: "chat", name: "Chat", icon: ChatBubbleLeftRightIcon },
     { id: "follow-requests", name: "Follow Requests", icon: UserPlusIcon },
-    { id: "ai-companion", name: "AI Companion", icon: SparklesIcon },
+    { id: "ai-companion", name: "AI Interview", icon: SparklesIcon },
     { id: "profile", name: "Profile", icon: UserIcon },
     { id: "settings", name: "Settings", icon: Settings },
   ];
@@ -866,7 +865,15 @@ const StudentDashboard: React.FC<StudentDashboardProps> = ({ onLogout }) => {
       case "follow-requests":
         return <FollowRequestsPage />;
       case "ai-companion":
-        return <AICompanionPage user={user} />;
+        return (
+          <iframe
+            title="AI Interview"
+            src="https://ai.studio/apps/5e859e8d-3632-4d9c-9426-c1eb50d2210b?fullscreenApplet=true"
+            allow="camera; microphone; autoplay; fullscreen; clipboard-read; clipboard-write"
+            allowFullScreen
+            className="block h-[calc(100vh_-_4rem)] w-[calc(100%_+_2rem)] -m-4 border-0 md:w-[calc(100%_+_3rem)] md:-m-6"
+          />
+        );
       case "profile":
         return <ProfilePage username={urlParams.username} />;
       case "settings":
