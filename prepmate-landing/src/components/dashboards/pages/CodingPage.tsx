@@ -3,8 +3,6 @@ import { Link } from "react-router-dom";
 import Editor from "@monaco-editor/react";
 import {
   Activity,
-  BarChart3,
-  Brain,
   CheckCircle2,
   Clock3,
   Flame,
@@ -18,7 +16,6 @@ import {
   Send,
   ShieldCheck,
   Target,
-  Trophy,
 } from "lucide-react";
 
 import { apiClient } from "../../../lib/apiClient";
@@ -167,13 +164,6 @@ interface CodingProgress {
 interface CodingLanguage {
   id: string;
   label: string;
-}
-
-interface CodingContest {
-  id: string;
-  title: string;
-  startsAt?: string;
-  durationMinutes?: number;
 }
 
 interface CodingProposal {
@@ -344,6 +334,12 @@ const proposalStatusClass: Record<CodingProposal["approvalStatus"], string> = {
   rejected: "bg-rose-50 border-rose-200 text-rose-700",
 };
 
+const RequiredMark = () => (
+  <span aria-hidden="true" className="ml-1 font-semibold text-rose-600">
+    *
+  </span>
+);
+
 const CodingPage: React.FC<{ user: any }> = ({ user }) => {
   const currentUserId = String(user?._id || user?.id || "");
   const isAdminUser = String(user?.role || "").toLowerCase() === "admin";
@@ -356,7 +352,6 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
   const [submissions, setSubmissions] = useState<CodingSubmission[]>([]);
   const [discussions, setDiscussions] = useState<CodingDiscussion[]>([]);
   const [progress, setProgress] = useState<CodingProgress | null>(null);
-  const [contests, setContests] = useState<CodingContest[]>([]);
   const [languages, setLanguages] = useState<CodingLanguage[]>(FALLBACK_LANGUAGES);
 
   const [searchText, setSearchText] = useState("");
@@ -457,17 +452,6 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
         type: "error",
         message: getErrorMessage(error),
       });
-    }
-  }, []);
-
-  const fetchContests = useCallback(async () => {
-    try {
-      const response = await apiClient.get<ApiResponse<{ contests: CodingContest[] }>>(
-        "/coding/contests"
-      );
-      setContests(response.data.contests || []);
-    } catch {
-      setContests([]);
     }
   }, []);
 
@@ -578,9 +562,8 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
   useEffect(() => {
     void fetchLanguages();
     void fetchProgress();
-    void fetchContests();
     void fetchMyProposals();
-  }, [fetchContests, fetchLanguages, fetchMyProposals, fetchProgress]);
+  }, [fetchLanguages, fetchMyProposals, fetchProgress]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -968,65 +951,46 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
 
   return (
     <div className="space-y-6 pb-10">
-      <section className="rounded-3xl border border-sky-100 bg-gradient-to-br from-sky-50 via-white to-emerald-50 p-6 shadow-sm">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-          <div className="space-y-2">
-            <h1 className="text-3xl font-bold tracking-tight text-slate-900">
+      <section className="rounded-2xl border border-sky-100 bg-gradient-to-br from-sky-50 via-white to-emerald-50 p-4 shadow-sm sm:p-5">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-1">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
               Coding Arena
             </h1>
-            <p className="max-w-2xl text-sm text-slate-600">
-              Practice with real test cases, run code instantly, submit against hidden
-              checks, and track growth with a modern interview-style workspace.
+            <p className="max-w-2xl text-sm leading-5 text-slate-600">
+              Solve coding challenges, run sample tests, and track your progress.
             </p>
-            <div className="flex flex-wrap gap-2 pt-1">
-              <Badge className="border-sky-200 bg-sky-100 text-sky-700">
-                <Brain className="mr-1.5 h-3.5 w-3.5" />
-                Problem Bank
-              </Badge>
-              <Badge className="border-emerald-200 bg-emerald-100 text-emerald-700">
-                <BarChart3 className="mr-1.5 h-3.5 w-3.5" />
-                Progress Tracking
-              </Badge>
-              <Badge className="border-amber-200 bg-amber-100 text-amber-700">
-                <Trophy className="mr-1.5 h-3.5 w-3.5" />
-                Contest Ready
-              </Badge>
-            </div>
           </div>
 
-          <div className="rounded-2xl border border-white/80 bg-white/70 p-3 backdrop-blur-sm">
-            <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">
-              Last 12 Weeks
-            </p>
-            <div className="grid grid-cols-14 gap-1">
-              {(progress?.heatmap || []).slice(-84).length ? (
-                (progress?.heatmap || []).slice(-84).map((entry) => (
+          {(progress?.heatmap || []).slice(-84).length > 0 ? (
+            <div className="rounded-xl border border-white/80 bg-white/70 px-3 py-2 backdrop-blur-sm">
+              <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                Activity · 12 weeks
+              </p>
+              <div className="grid grid-cols-14 gap-1">
+                {(progress?.heatmap || []).slice(-84).map((entry) => (
                   <div
                     key={entry.date}
                     className={cn(
-                      "h-2.5 w-2.5 rounded-[3px]",
+                      "h-2 w-2 rounded-[3px]",
                       heatmapClass(entry.count)
                     )}
                     title={`${entry.date}: ${entry.count} accepted`}
                   />
-                ))
-              ) : (
-                <p className="col-span-14 py-2 text-xs text-slate-500">
-                  Your activity will appear here after your first submission.
-                </p>
-              )}
+                ))}
+              </div>
             </div>
-          </div>
+          ) : null}
         </div>
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           <Card className="border-slate-200 bg-white/80 shadow-none">
-            <CardContent className="flex items-center justify-between p-4">
+            <CardContent className="flex items-center justify-between p-3">
               <div>
                 <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
                   Solved
                 </p>
-                <p className="mt-1 text-2xl font-semibold text-slate-900">
+                <p className="mt-0.5 text-xl font-semibold text-slate-900">
                   {progress?.solvedProblems || 0}
                 </p>
               </div>
@@ -1035,12 +999,12 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
           </Card>
 
           <Card className="border-slate-200 bg-white/80 shadow-none">
-            <CardContent className="flex items-center justify-between p-4">
+            <CardContent className="flex items-center justify-between p-3">
               <div>
                 <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
                   Attempted
                 </p>
-                <p className="mt-1 text-2xl font-semibold text-slate-900">
+                <p className="mt-0.5 text-xl font-semibold text-slate-900">
                   {progress?.attemptedProblems || 0}
                 </p>
               </div>
@@ -1049,12 +1013,12 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
           </Card>
 
           <Card className="border-slate-200 bg-white/80 shadow-none">
-            <CardContent className="flex items-center justify-between p-4">
+            <CardContent className="flex items-center justify-between p-3">
               <div>
                 <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
                   Accuracy
                 </p>
-                <p className="mt-1 text-2xl font-semibold text-slate-900">
+                <p className="mt-0.5 text-xl font-semibold text-slate-900">
                   {acceptedRate}%
                 </p>
               </div>
@@ -1063,12 +1027,12 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
           </Card>
 
           <Card className="border-slate-200 bg-white/80 shadow-none">
-            <CardContent className="flex items-center justify-between p-4">
+            <CardContent className="flex items-center justify-between p-3">
               <div>
                 <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
                   Streak
                 </p>
-                <p className="mt-1 text-2xl font-semibold text-slate-900">
+                <p className="mt-0.5 text-xl font-semibold text-slate-900">
                   {progress?.streak || 0} days
                 </p>
               </div>
@@ -1077,12 +1041,6 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
           </Card>
         </div>
 
-        {(contests || []).length === 0 ? (
-          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-700">
-            No active contests yet. Contest endpoints are wired, so you can add
-            schedules and leaderboards without changing this page structure.
-          </div>
-        ) : null}
       </section>
 
       {notice ? (
@@ -1127,33 +1085,54 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
         <CardContent className="space-y-4">
           {isProposalPanelOpen ? (
             <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+              <p className="text-xs text-slate-500">
+                An asterisk (*) marks fields required to submit.
+              </p>
               <div className="grid gap-3 md:grid-cols-2">
-                <Input
-                  value={proposalForm.title}
-                  onChange={(event) =>
-                    setProposalForm((prev) => ({ ...prev, title: event.target.value }))
-                  }
-                  placeholder="Problem title"
-                  className="border-slate-200"
-                />
-                <Select
-                  value={proposalForm.difficulty}
-                  onValueChange={(value) =>
-                    setProposalForm((prev) => ({
-                      ...prev,
-                      difficulty: value as Difficulty,
-                    }))
-                  }
-                >
-                  <SelectTrigger className="border-slate-200 bg-white">
-                    <SelectValue placeholder="Difficulty" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Easy">Easy</SelectItem>
-                    <SelectItem value="Medium">Medium</SelectItem>
-                    <SelectItem value="Hard">Hard</SelectItem>
-                  </SelectContent>
-                </Select>
+                <div className="space-y-1.5">
+                  <label htmlFor="proposal-title" className="text-sm font-medium text-slate-700">
+                    Problem title<RequiredMark />
+                  </label>
+                  <Input
+                    id="proposal-title"
+                    value={proposalForm.title}
+                    onChange={(event) =>
+                      setProposalForm((prev) => ({ ...prev, title: event.target.value }))
+                    }
+                    placeholder="e.g. Find the pair that adds up to a target"
+                    className="border-slate-200"
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="proposal-difficulty"
+                    className="text-sm font-medium text-slate-700"
+                  >
+                    Difficulty<RequiredMark />
+                  </label>
+                  <Select
+                    value={proposalForm.difficulty}
+                    onValueChange={(value) =>
+                      setProposalForm((prev) => ({
+                        ...prev,
+                        difficulty: value as Difficulty,
+                      }))
+                    }
+                  >
+                    <SelectTrigger
+                      id="proposal-difficulty"
+                      className="border-slate-200 bg-white"
+                    >
+                      <SelectValue placeholder="Choose a difficulty" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Easy">Easy</SelectItem>
+                      <SelectItem value="Medium">Medium</SelectItem>
+                      <SelectItem value="Hard">Hard</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
 
               <Input
@@ -1165,14 +1144,21 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
                 className="border-slate-200"
               />
 
-              <Textarea
-                value={proposalForm.description}
-                onChange={(event) =>
-                  setProposalForm((prev) => ({ ...prev, description: event.target.value }))
-                }
-                placeholder="Describe the task, required output, and any important assumptions."
-                className="min-h-[120px] border-slate-200"
-              />
+              <div className="space-y-1.5">
+                <label htmlFor="proposal-description" className="text-sm font-medium text-slate-700">
+                  Problem statement<RequiredMark />
+                </label>
+                <Textarea
+                  id="proposal-description"
+                  value={proposalForm.description}
+                  onChange={(event) =>
+                    setProposalForm((prev) => ({ ...prev, description: event.target.value }))
+                  }
+                  placeholder="Describe the task, required output, and any important assumptions."
+                  className="min-h-[120px] border-slate-200"
+                  required
+                />
+              </div>
 
               <div className="grid gap-3 md:grid-cols-2">
                 <Textarea
@@ -1203,29 +1189,45 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
               />
 
               <div className="border-t border-slate-200 pt-4">
-                <p className="text-sm font-semibold text-slate-800">Examples and test cases</p>
+                <p className="text-sm font-semibold text-slate-800">
+                  Examples and test cases
+                </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Add a sample that explains the expected result and hidden tests
-                  that validate edge cases.
+                  Add one sample input/output pair and at least one hidden test
+                  case to validate edge cases.
                 </p>
               </div>
               <div className="grid gap-3 md:grid-cols-2">
-                <Textarea
-                  value={proposalForm.sampleInput}
-                  onChange={(event) =>
-                    setProposalForm((prev) => ({ ...prev, sampleInput: event.target.value }))
-                  }
-                  placeholder="Sample input&#10;e.g.&#10;4&#10;2 7 11 15"
-                  className="min-h-[80px] border-slate-200"
-                />
-                <Textarea
-                  value={proposalForm.sampleOutput}
-                  onChange={(event) =>
-                    setProposalForm((prev) => ({ ...prev, sampleOutput: event.target.value }))
-                  }
-                  placeholder="Sample output&#10;e.g.&#10;0 1"
-                  className="min-h-[80px] border-slate-200"
-                />
+                <div className="space-y-1.5">
+                  <label htmlFor="proposal-sample-input" className="text-sm font-medium text-slate-700">
+                    Sample input<RequiredMark />
+                  </label>
+                  <Textarea
+                    id="proposal-sample-input"
+                    value={proposalForm.sampleInput}
+                    onChange={(event) =>
+                      setProposalForm((prev) => ({ ...prev, sampleInput: event.target.value }))
+                    }
+                    placeholder="e.g.&#10;4&#10;2 7 11 15"
+                    className="min-h-[80px] border-slate-200"
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="proposal-sample-output" className="text-sm font-medium text-slate-700">
+                    Sample output<RequiredMark />
+                  </label>
+                  <Textarea
+                    id="proposal-sample-output"
+                    value={proposalForm.sampleOutput}
+                    onChange={(event) =>
+                      setProposalForm((prev) => ({ ...prev, sampleOutput: event.target.value }))
+                    }
+                    placeholder="e.g.&#10;0 1"
+                    className="min-h-[80px] border-slate-200"
+                    required
+                  />
+                </div>
               </div>
 
               <Textarea
@@ -1241,34 +1243,50 @@ const CodingPage: React.FC<{ user: any }> = ({ user }) => {
               />
 
               <div className="grid gap-3 md:grid-cols-2">
-                <Textarea
-                  value={proposalForm.publicCasesJson}
-                  onChange={(event) =>
-                    setProposalForm((prev) => ({
-                      ...prev,
-                      publicCasesJson: event.target.value,
-                    }))
-                  }
-                  placeholder={'Public tests JSON (optional):\n[{"input":"1 2","expectedOutput":"3"}]'}
-                  className="min-h-[110px] border-slate-200 font-mono text-xs"
-                />
-                <Textarea
-                  value={proposalForm.hiddenCasesJson}
-                  onChange={(event) =>
-                    setProposalForm((prev) => ({
-                      ...prev,
-                      hiddenCasesJson: event.target.value,
-                    }))
-                  }
-                  placeholder={'Hidden tests JSON (required):\n[{"input":"3 5","expectedOutput":"8"}]'}
-                  className="min-h-[110px] border-slate-200 font-mono text-xs"
-                />
+                <div className="space-y-1.5">
+                  <label htmlFor="proposal-public-tests" className="text-sm font-medium text-slate-700">
+                    Public tests{" "}
+                    <span className="font-normal text-slate-500">(optional)</span>
+                  </label>
+                  <Textarea
+                    id="proposal-public-tests"
+                    value={proposalForm.publicCasesJson}
+                    onChange={(event) =>
+                      setProposalForm((prev) => ({
+                        ...prev,
+                        publicCasesJson: event.target.value,
+                      }))
+                    }
+                    placeholder={'JSON: [{"input":"1 2","expectedOutput":"3"}]'}
+                    className="min-h-[110px] border-slate-200 font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="proposal-hidden-tests" className="text-sm font-medium text-slate-700">
+                    Hidden tests<RequiredMark />
+                  </label>
+                  <Textarea
+                    id="proposal-hidden-tests"
+                    value={proposalForm.hiddenCasesJson}
+                    onChange={(event) =>
+                      setProposalForm((prev) => ({
+                        ...prev,
+                        hiddenCasesJson: event.target.value,
+                      }))
+                    }
+                    placeholder={'JSON: [{"input":"3 5","expectedOutput":"8"}]'}
+                    className="min-h-[110px] border-slate-200 font-mono text-xs"
+                    required
+                  />
+                </div>
               </div>
 
               <div className="border-t border-slate-200 pt-4">
-                <p className="text-sm font-semibold text-slate-800">Starter code</p>
+                <p className="text-sm font-semibold text-slate-800">
+                  Starter code<RequiredMark />
+                </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Provide starter code in at least one supported language.
+                  Add starter code in at least one supported language.
                 </p>
               </div>
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
