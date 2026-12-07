@@ -174,7 +174,7 @@ export default function AdminManagementPage() {
     setIsLoadingAdmins(true);
 
     try {
-      const response = await apiClient.get<ListUsersResponse>('/admin/users?role=admin&limit=200');
+      const response = await apiClient.get<ListUsersResponse>('/admin/admins?limit=100');
       const backendUsers = response?.data?.users;
       const rows = Array.isArray(backendUsers) ? backendUsers : [];
 
@@ -258,24 +258,8 @@ export default function AdminManagementPage() {
     setIsSubmitting(true);
 
     try {
-      const params = new URLSearchParams();
-      params.set('search', newAdmin.email.trim());
-      params.set('limit', '25');
-
-      const searchResponse = await apiClient.get<ListUsersResponse>(`/admin/users?${params.toString()}`);
-      const foundUsers = searchResponse?.data?.users;
-      const rows = Array.isArray(foundUsers) ? foundUsers : [];
-      const exactMatch = rows.find(
-        (user) => String(user?.email || '').toLowerCase() === newAdmin.email.trim().toLowerCase()
-      );
-
-      if (!exactMatch?.id) {
-        toast.error('User not found. Ask the user to sign up first.');
-        return;
-      }
-
-      await apiClient.put(`/admin/users/${exactMatch.id}/role`, { role: 'admin' });
-      await apiClient.patch(`/admin/users/${exactMatch.id}/admin-role`, {
+      await apiClient.post('/admin/admins/promote', {
+        email: newAdmin.email.trim(),
         adminRole: toBackendAdminRole(newAdmin.role),
       });
 

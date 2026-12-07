@@ -4,6 +4,7 @@ import { XMarkIcon, EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { useAuth } from "../contexts/AuthContext";
 import { apiClient } from "../lib/apiClient";
 import VerificationDialog from "./VerificationDialog";
+import { useNavigate } from "react-router-dom";
 
 interface SignInModalProps {
   onClose: () => void;
@@ -11,6 +12,7 @@ interface SignInModalProps {
 }
 
 const SignInModal: React.FC<SignInModalProps> = ({ onClose, onSwitchToSignUp }) => {
+  const navigate = useNavigate();
   const {
     login,
     verificationEmail,
@@ -32,6 +34,24 @@ const SignInModal: React.FC<SignInModalProps> = ({ onClose, onSwitchToSignUp }) 
   const [forgotError, setForgotError] = useState("");
   const [serverError, setServerError] = useState<string | null>(null);
   const [showVerificationDialog, setShowVerificationDialog] = useState(false);
+
+  const finishSignIn = (loggedInUser: { role: string; isProfileComplete?: boolean }) => {
+    const destinations: Record<string, string> = {
+      student: "/student-dashboard",
+      teacher: "/teacher-dashboard",
+      hr: "/hr-dashboard",
+      admin: "/admin",
+      support: "/support-dashboard",
+    };
+
+    onClose();
+    navigate(
+      loggedInUser.isProfileComplete
+        ? destinations[loggedInUser.role] || "/"
+        : "/onboarding",
+      { replace: true }
+    );
+  };
 
   const validateForm = () => {
     const newErrors: { identifier?: string; password?: string } = {};
@@ -65,7 +85,7 @@ const SignInModal: React.FC<SignInModalProps> = ({ onClose, onSwitchToSignUp }) 
     setIsLoading(true);
     setServerError(null);
     try {
-      const result = await login(identifier, password);
+      const result = await login(identifier.trim(), password);
 
       if (result?.requiresVerification) {
         setServerError("Email not verified. Please verify to continue.");
@@ -73,16 +93,17 @@ const SignInModal: React.FC<SignInModalProps> = ({ onClose, onSwitchToSignUp }) 
         return;
       }
 
-      // Close modal
-      onClose();
+      const loggedInUser = result.user;
+      if (!loggedInUser) {
+        throw new Error("Sign in succeeded but user details were not returned.");
+      }
 
-      // Redirect to appropriate dashboard based on role
-      setTimeout(() => {
-        window.location.href = "/student-dashboard";
-      }, 1000);
+      finishSignIn(loggedInUser);
     } catch (error) {
       console.error("Sign in error:", error);
-      setErrors({ password: "Invalid email/username or password" });
+      setServerError(
+        error instanceof Error ? error.message : "Unable to sign in. Please try again."
+      );
     } finally {
       setIsLoading(false);
     }
@@ -231,6 +252,12 @@ const SignInModal: React.FC<SignInModalProps> = ({ onClose, onSwitchToSignUp }) 
                   )}
                 </div>
 
+                {serverError && (
+                  <p className="text-sm text-red-600" role="alert">
+                    {serverError}
+                  </p>
+                )}
+
                 {/* Forgot Password */}
                 <div className="text-right">
                   <button
@@ -287,10 +314,17 @@ const SignInModal: React.FC<SignInModalProps> = ({ onClose, onSwitchToSignUp }) 
                     email={verificationEmail || identifier}
                     onVerified={async () => {
                       if (pendingCredentials) {
-                        await login(
+                        const result = await login(
                           pendingCredentials.identifier,
                           pendingCredentials.password
                         );
+                        if (!result.user) {
+                          throw new Error("Email verified, but sign-in could not be completed.");
+                        }
+                        clearVerificationState();
+                        setServerError(null);
+                        finishSignIn(result.user);
+                        return;
                       }
                       clearVerificationState();
                     }}

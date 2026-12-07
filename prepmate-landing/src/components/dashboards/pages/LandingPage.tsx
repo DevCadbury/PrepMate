@@ -22,6 +22,11 @@ const LandingPage: React.FC = () => {
     setShowSignIn(true);
   };
 
+  const switchToSignIn = () => {
+    setShowSignUp(false);
+    setShowSignIn(true);
+  };
+
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
       <Navbar onSignIn={handleSignIn} onGetStarted={handleGetStarted} />
@@ -44,6 +49,7 @@ const LandingPage: React.FC = () => {
           <SimplifiedSignUpModal
             key="signup-modal"
             onClose={() => setShowSignUp(false)}
+            onSwitchToSignIn={switchToSignIn}
           />
         )}
       </AnimatePresence>

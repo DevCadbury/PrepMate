@@ -2627,6 +2627,104 @@ router.delete(
 );
 
 // ─── ADMIN ROLE MANAGEMENT ───────────────────────────────────────────────────
+router.get(
+  "/admins",
+  authenticateToken,
+  authorizeRoles(["admin"]),
+  authorizeAdminPermissions([
+    ADMIN_PERMISSION_KEYS.ADMINS_MANAGE,
+    ADMIN_PERMISSION_KEYS.ADMINS_CREATE,
+  ]),
+  async (req, res) => {
+    try {
+      const requestedLimit = Number(req.query.limit || 100);
+      const limit = Number.isFinite(requestedLimit)
+        ? Math.min(100, Math.max(1, requestedLimit))
+        : 100;
+      const users = await User.find({ role: "admin" })
+        .select(
+          "name username email role adminRole isActive createdAt lastLogin subscription permissions googleId profilePicture emailVerified restrictions"
+        )
+        .sort({ createdAt: -1 })
+        .limit(limit)
+        .lean();
+
+      res.json({
+        success: true,
+        data: { users: users.map(mapUserRecord) },
+      });
+    } catch (error) {
+      console.error("Admin list error:", error);
+      res.status(500).json({ success: false, message: "Internal server error" });
+    }
+  }
+);
+
+router.post(
+  "/admins/promote",
+  authenticateToken,
+  authorizeRoles(["admin"]),
+  authorizeAdminPermissions([ADMIN_PERMISSION_KEYS.ADMINS_CREATE]),
+  async (req, res) => {
+    try {
+      const email = String(req.body?.email || "").trim();
+      const normalizedRole = parseRequestedAdminRole(
+        req.body?.adminRole,
+        null
+      );
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({
+          success: false,
+          message: "Enter a valid email address.",
+        });
+      }
+      if (!normalizedRole || normalizedRole === "superadmin") {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid admin role.",
+        });
+      }
+
+      const user = await User.findOne({
+        email: new RegExp(`^${escapeRegex(email)}$`, "i"),
+      });
+      if (!user) {
+        return res.status(404).json({
+          success: false,
+          message: "User not found. Ask the user to sign up first.",
+        });
+      }
+      if (user.role === "admin") {
+        return res.status(409).json({
+          success: false,
+          message: "This user already has admin access.",
+        });
+      }
+      if (!user.isActive) {
+        return res.status(409).json({
+          success: false,
+          message: "Inactive users cannot be granted admin access.",
+        });
+      }
+
+      user.role = "admin";
+      user.adminRole = normalizedRole;
+      user.permissions = [];
+      await user.save();
+
+      res.json({
+        success: true,
+        message: "Admin access granted",
+        data: { user: mapUserRecord(user) },
+      });
+    } catch (error) {
+      console.error("Admin promotion error:", error);
+      res.status(500).json({ success: false, message: "Internal server error" });
+    }
+  }
+);
+
 router.patch(
   "/users/:userId/admin-role",
   authenticateToken,

@@ -6,15 +6,17 @@ import { useAuth } from "../contexts/AuthContext";
 
 interface SimplifiedSignUpModalProps {
   onClose?: () => void;
+  onSwitchToSignIn?: () => void;
   onSignupSuccess?: (email: string) => void;
 }
 
 const SimplifiedSignUpModal: React.FC<SimplifiedSignUpModalProps> = ({
   onClose,
+  onSwitchToSignIn,
   onSignupSuccess,
 }) => {
   const { success, error: showError } = useToast();
-  const { register, verifySignupOtp } = useAuth();
+  const { register, resendSignupOtp, verifySignupOtp } = useAuth();
 
   const [formData, setFormData] = useState({
     email: "",
@@ -24,6 +26,7 @@ const SimplifiedSignUpModal: React.FC<SimplifiedSignUpModalProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isResending, setIsResending] = useState(false);
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
 
   // OTP verification state
@@ -73,18 +76,19 @@ const SimplifiedSignUpModal: React.FC<SimplifiedSignUpModalProps> = ({
     setIsLoading(true);
     try {
       const result = await register({
-        email: formData.email,
+        email: formData.email.trim(),
         password: formData.password,
       });
 
       if (result.ok) {
-        success("Check your email", `Verification code sent to ${formData.email}`);
+        success("Check your email", `Verification code sent to ${formData.email.trim()}`);
         setOtpStep(true);
-        setResendCountdown(60);
-        onSignupSuccess?.(formData.email);
+        setResendCountdown(120);
+        onSignupSuccess?.(formData.email.trim());
       } else {
-        showError("Signup failed", result.data?.message || "Please try again.");
-        setErrors({ email: result.data?.message || "" });
+        const message = result.data?.message || "Please try again.";
+        showError("Signup failed", message);
+        setErrors({ email: message });
       }
     } catch (err) {
       console.error("Signup error:", err);
@@ -127,14 +131,23 @@ const SimplifiedSignUpModal: React.FC<SimplifiedSignUpModalProps> = ({
   };
 
   const handleResendOtp = async () => {
-    if (resendCountdown > 0) return;
+    if (resendCountdown > 0 || isResending) return;
 
+    setIsResending(true);
     try {
-      await register({ email: formData.email, password: formData.password });
-      setResendCountdown(60);
+      const result = await resendSignupOtp(formData.email);
+      if (!result.success) {
+        setResendCountdown(result.retryAfter || 0);
+        setOtpStatus("error");
+        setOtpMessage(result.message || "Failed to resend. Please try again.");
+        return;
+      }
+
+      setResendCountdown(result.retryAfter || 120);
+      setOtpStatus("idle");
       setOtpMessage("New verification code sent!");
-    } catch {
-      setOtpMessage("Failed to resend. Please try again.");
+    } finally {
+      setIsResending(false);
     }
   };
 
@@ -319,10 +332,14 @@ const SimplifiedSignUpModal: React.FC<SimplifiedSignUpModalProps> = ({
                   <div className="text-center">
                     <button
                       onClick={handleResendOtp}
-                      disabled={resendCountdown > 0}
+                      disabled={resendCountdown > 0 || isResending}
                       className="text-sm text-blue-600 hover:text-blue-700 disabled:text-gray-400"
                     >
-                      {resendCountdown > 0 ? `Resend in ${resendCountdown}s` : "Didn't get the code? Resend"}
+                      {isResending
+                        ? "Sending..."
+                        : resendCountdown > 0
+                        ? `Resend in ${resendCountdown}s`
+                        : "Didn't get the code? Resend"}
                     </button>
                   </div>
 
@@ -346,7 +363,9 @@ const SimplifiedSignUpModal: React.FC<SimplifiedSignUpModalProps> = ({
                   Already have an account?{" "}
                   <button
                     type="button"
-                    onClick={() => onClose?.()}
+                    onClick={() =>
+                      onSwitchToSignIn ? onSwitchToSignIn() : onClose?.()
+                    }
                     className="text-blue-600 hover:text-blue-700 font-medium"
                   >
                     Sign in

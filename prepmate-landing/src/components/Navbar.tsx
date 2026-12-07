@@ -21,6 +21,7 @@ interface NavbarProps {
 
 const Navbar: React.FC<NavbarProps> = ({ onSignIn, onGetStarted }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const { user, isAuthenticated, logout } = useAuth();
   const navigate = useNavigate();
   const { success } = useToast();
@@ -36,8 +37,12 @@ const Navbar: React.FC<NavbarProps> = ({ onSignIn, onGetStarted }) => {
   // Close mobile menu when clicking outside
   React.useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (isOpen && !(event.target as Element).closest(".mobile-menu")) {
+      const target = event.target as Element;
+      if (isOpen && !target.closest(".mobile-menu")) {
         setIsOpen(false);
+      }
+      if (isUserMenuOpen && !target.closest(".user-menu")) {
+        setIsUserMenuOpen(false);
       }
     };
 
@@ -45,7 +50,15 @@ const Navbar: React.FC<NavbarProps> = ({ onSignIn, onGetStarted }) => {
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [isOpen]);
+  }, [isOpen, isUserMenuOpen]);
+
+  const handleLogout = async () => {
+    await logout();
+    setIsOpen(false);
+    setIsUserMenuOpen(false);
+    navigate("/", { replace: true });
+    success("Logged out successfully", "You have been logged out.");
+  };
 
   const navItems = [
     { name: "Features", id: "features" },
@@ -109,7 +122,13 @@ const Navbar: React.FC<NavbarProps> = ({ onSignIn, onGetStarted }) => {
 
               {/* User Profile Dropdown */}
               <div className="relative user-menu group">
-                <button className="flex items-center space-x-2 px-2 py-1.5 rounded-full border border-transparent hover:border-border transition-all duration-200 group-hover:bg-muted/50">
+                <button
+                  type="button"
+                  aria-label="Open account menu"
+                  aria-expanded={isUserMenuOpen}
+                  onClick={() => setIsUserMenuOpen((open) => !open)}
+                  className="flex items-center space-x-2 px-2 py-1.5 rounded-full border border-transparent hover:border-border transition-all duration-200 group-hover:bg-muted/50"
+                >
                   <div className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-500/20">
                     {user?.profilePicture ? (
                       <img
@@ -126,7 +145,13 @@ const Navbar: React.FC<NavbarProps> = ({ onSignIn, onGetStarted }) => {
                 </button>
 
                 {/* Dropdown Menu */}
-                <div className="absolute right-0 mt-2 w-56 bg-background/95 backdrop-blur-xl border border-border rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.1)] z-50 opacity-0 group-hover:opacity-100 transition-all duration-300 pointer-events-none group-hover:pointer-events-auto transform origin-top-right scale-95 group-hover:scale-100 overflow-hidden">
+                <div
+                  className={`absolute right-0 mt-2 w-56 bg-background/95 backdrop-blur-xl border border-border rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.1)] z-50 transition-all duration-300 transform origin-top-right overflow-hidden ${
+                    isUserMenuOpen
+                      ? "opacity-100 pointer-events-auto scale-100"
+                      : "opacity-0 pointer-events-none scale-95"
+                  }`}
+                >
                   <div className="px-4 py-4 border-b border-border bg-muted/30">
                     <p className="text-sm font-bold text-foreground truncate">
                       {user?.name}
@@ -137,14 +162,7 @@ const Navbar: React.FC<NavbarProps> = ({ onSignIn, onGetStarted }) => {
                   </div>
                   <div className="p-2">
                     <button
-                      onClick={async () => {
-                        try {
-                          await logout();
-                          success("Logged out successfully", "You have been logged out.");
-                        } catch (error) {
-                          success("Logout failed", "Please try again.");
-                        }
-                      }}
+                      onClick={handleLogout}
                       className="w-full text-left px-4 py-2.5 rounded-xl text-sm font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all duration-200 flex items-center space-x-3 group/btn"
                     >
                       <ArrowRightOnRectangleIcon className="h-4 w-4 group-hover/btn:-translate-x-1 transition-transform" />
@@ -236,15 +254,7 @@ const Navbar: React.FC<NavbarProps> = ({ onSignIn, onGetStarted }) => {
                     <span>Dashboard</span>
                   </button>
                   <button
-                    onClick={async () => {
-                      try {
-                        await logout();
-                        setIsOpen(false);
-                        success("Logged out successfully", "");
-                      } catch (error) {
-                        success("Logout failed", "Please try again.");
-                      }
-                    }}
+                    onClick={handleLogout}
                     className="w-full flex items-center justify-center space-x-2 px-4 py-3 rounded-2xl text-red-500 bg-red-50 dark:bg-red-900/20 font-bold mt-2"
                   >
                     <ArrowRightOnRectangleIcon className="h-5 w-5" />

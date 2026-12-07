@@ -132,13 +132,14 @@ interface AuthState {
 }
 
 interface AuthContextType extends AuthState {
-  login: (identifier: string, password: string) => Promise<{ requiresVerification?: boolean }>;
+  login: (identifier: string, password: string) => Promise<{ requiresVerification?: boolean; user?: User }>;
   resendVerification: (email: string) => Promise<{ success: boolean; message?: string; data?: any }>;
+  resendSignupOtp: (email: string) => Promise<{ success: boolean; message?: string; retryAfter?: number }>;
   loginWithToken: (token: string) => Promise<void>;
   register: (userData: RegisterData) => Promise<{ ok: boolean; data: any; requiresVerification?: boolean }>;
   verifySignupOtp: (email: string, otp: string) => Promise<{ success: boolean; data?: any }>;
   completeProfile: (profileData: { username: string; name: string; role?: string; profilePicture?: string }) => Promise<{ success: boolean; data?: any; message?: string }>;
-  logout: () => void;
+  logout: () => Promise<void>;
   updateProfile: (profileData: Partial<User>) => Promise<void>;
   followUser: (userId: string) => Promise<void>;
   unfollowUser: (userId: string) => Promise<void>;
@@ -320,21 +321,21 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
 
       const data = await response.json();
 
-      if (response.ok) {
-        if (data?.data?.requiresVerification) {
-          dispatch({
-            type: "AUTH_VERIFICATION_REQUIRED",
-            payload: { email: data?.data?.email || identifier, identifier, password },
-          });
-          return { requiresVerification: true };
-        }
+      if (data?.data?.requiresVerification) {
+        dispatch({
+          type: "AUTH_VERIFICATION_REQUIRED",
+          payload: { email: data?.data?.email || identifier, identifier, password },
+        });
+        return { requiresVerification: true };
+      }
 
+      if (response.ok && data?.success && data?.data?.token && data?.data?.user) {
         localStorage.setItem("token", data.data.token);
         dispatch({
           type: "AUTH_SUCCESS",
           payload: { user: data.data.user, token: data.data.token },
         });
-        return {};
+        return { user: data.data.user };
       }
 
       // Attach server response to thrown error for UI handling
@@ -400,13 +401,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
 
       const data = await response.json();
 
-      if (response.ok) {
+      if (response.ok && data?.success) {
         if (data?.data?.requiresVerification) {
           dispatch({
             type: "AUTH_VERIFICATION_REQUIRED",
             payload: {
-              email: data?.data?.email || userData.email,
-              identifier: userData.email,
+              email: data?.data?.email || userData.email.trim(),
+              identifier: userData.email.trim(),
               password: userData.password,
             },
           });
@@ -426,6 +427,24 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
       return { ok: false, data: { message: "Network error" } };
     }
   };
+
+  const resendSignupOtp = useCallback(async (email: string) => {
+    try {
+      const response = await apiClient.fetch("/auth/resend-signup-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+      });
+      const data = await response.json();
+      return {
+        success: response.ok && Boolean(data?.success),
+        message: data?.message || "Unable to resend verification code.",
+        retryAfter: Number(data?.data?.retryAfter) || undefined,
+      };
+    } catch {
+      return { success: false, message: "Network error. Please try again." };
+    }
+  }, []);
 
   // Verify signup OTP and create account
   const verifySignupOtp = async (email: string, otp: string) => {
@@ -787,6 +806,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     resendVerification,
     loginWithToken,
     register,
+    resendSignupOtp,
     verifySignupOtp,
     completeProfile,
     logout,
