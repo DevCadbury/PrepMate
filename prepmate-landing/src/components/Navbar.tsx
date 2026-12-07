@@ -5,6 +5,7 @@ import {
   XMarkIcon,
   UserIcon,
   ArrowRightOnRectangleIcon,
+  SparklesIcon,
 } from "@heroicons/react/24/outline";
 import { useAuth } from "../contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
@@ -84,6 +85,14 @@ const Navbar: React.FC<NavbarProps> = ({ onSignIn, onGetStarted }) => {
         <div className="hidden md:flex items-center space-x-3">
           {isAuthenticated ? (
             <>
+              <button
+                onClick={() => navigate("/ai-companion")}
+                className="flex items-center space-x-2 px-4 py-2 rounded-full bg-purple-50 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/60 text-sm font-bold transition-all duration-200"
+              >
+                <SparklesIcon className="h-4 w-4" />
+                <span>AI Interview</span>
+              </button>
+
               {/* Go to Dashboard Button */}
               <button
                 onClick={() => navigate("/dashboard")}
@@ -201,6 +210,16 @@ const Navbar: React.FC<NavbarProps> = ({ onSignIn, onGetStarted }) => {
                     </p>
                     <p className="text-xs text-muted-foreground">{user?.email}</p>
                   </div>
+                  <button
+                    onClick={() => {
+                      navigate("/ai-companion");
+                      setIsOpen(false);
+                    }}
+                    className="w-full flex items-center justify-center space-x-2 px-4 py-3 rounded-2xl bg-purple-50 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-bold"
+                  >
+                    <SparklesIcon className="h-5 w-5" />
+                    <span>AI Interview</span>
+                  </button>
                   <button
                     onClick={() => {
                       navigate("/dashboard");
