@@ -155,6 +155,7 @@ const ChatPage: React.FC = () => {
   const [mentionPosition, setMentionPosition] = useState(0);
   const [mentionedUsers, setMentionedUsers] = useState<Set<string>>(new Set());
   const [incomingCall, setIncomingCall] = useState<{
+    callId: string;
     callerId: string;
     callerName: string;
     roomId?: string;
@@ -162,6 +163,7 @@ const ChatPage: React.FC = () => {
     offer?: any;
   } | null>(null);
   const [outgoingCall, setOutgoingCall] = useState<{
+    callId: string;
     recipientId: string;
     recipientName: string;
     roomId?: string;
@@ -169,6 +171,7 @@ const ChatPage: React.FC = () => {
     status: "calling";
   } | null>(null);
   const [activeCall, setActiveCall] = useState<{
+    callId: string;
     participantId: string;
     participantName: string;
     roomId?: string;
@@ -182,6 +185,11 @@ const ChatPage: React.FC = () => {
   const [isMicMuted, setIsMicMuted] = useState(false);
   const [isCameraEnabled, setIsCameraEnabled] = useState(true);
   const [isSpeakerEnabled, setIsSpeakerEnabled] = useState(true);
+  const [localMediaStream, setLocalMediaStream] = useState<MediaStream | null>(
+    null
+  );
+  const [remoteMediaStream, setRemoteMediaStream] =
+    useState<MediaStream | null>(null);
   const [selectedCallLog, setSelectedCallLog] = useState<Message | null>(null);
 
   const [currentMessagesPage, setCurrentMessagesPage] = useState(1);
@@ -199,6 +207,10 @@ const ChatPage: React.FC = () => {
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const callIdRef = useRef<string | null>(null);
+  const callSignalingReadyRef = useRef(false);
+  const pendingLocalIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
+  const pendingRemoteIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
 
   // Update ref when showError changes
   useEffect(() => {
@@ -223,6 +235,30 @@ const ChatPage: React.FC = () => {
 
     return () => clearInterval(interval);
   }, [callStatus, callStartedAt]);
+
+  useEffect(() => {
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = localMediaStream;
+    }
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.srcObject = remoteMediaStream;
+      remoteVideoRef.current.muted = true;
+    }
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = remoteMediaStream;
+      remoteAudioRef.current.muted = !isSpeakerEnabled;
+      if (remoteMediaStream && isSpeakerEnabled) {
+        void remoteAudioRef.current.play().catch(() => undefined);
+      }
+    }
+  }, [
+    activeCall,
+    incomingCall,
+    isSpeakerEnabled,
+    localMediaStream,
+    outgoingCall,
+    remoteMediaStream,
+  ]);
 
   // Request notification permission on component mount
   useEffect(() => {
@@ -301,6 +337,19 @@ const ChatPage: React.FC = () => {
     newSocket.on("disconnect", () => {
       console.log("Disconnected from chat socket");
       setIsConnected(false);
+      if (callIdRef.current) {
+        cleanupCallResources();
+        callIdRef.current = null;
+        callSignalingReadyRef.current = false;
+        pendingLocalIceCandidatesRef.current = [];
+        pendingRemoteIceCandidatesRef.current = [];
+        setIncomingCall(null);
+        setOutgoingCall(null);
+        setActiveCall(null);
+        setCallStartedAt(null);
+        setCallStatus("ended");
+        showErrorRef.current("Call ended", "The chat connection was lost.");
+      }
     });
 
     newSocket.on("message-sent", (data: any) => {
@@ -514,9 +563,15 @@ const ChatPage: React.FC = () => {
     });
 
     newSocket.on("call_offer", (data: any) => {
+      if (typeof data?.callId !== "string") return;
+      callIdRef.current = data.callId;
+      callSignalingReadyRef.current = true;
+      pendingLocalIceCandidatesRef.current = [];
+      pendingRemoteIceCandidatesRef.current = [];
       const callType = data?.offer?.type === "video" ? "video" : "audio";
       setCallStatus("ringing");
       setIncomingCall({
+        callId: data.callId,
         callerId: data.callerId,
         callerName: data?.caller?.name || "Unknown",
         roomId: data.roomId,
@@ -525,57 +580,99 @@ const ChatPage: React.FC = () => {
       });
     });
 
-    newSocket.on("call_answer", (data: any) => {
+    newSocket.on("call_answer", async (data: any) => {
+      if (!data?.callId || data.callId !== callIdRef.current) return;
+
       if (data?.answer?.accepted === false) {
+        cleanupCallResources();
+        callIdRef.current = null;
         setOutgoingCall(null);
-        setCallStatus("rejected");
-        showErrorRef.current("Call rejected", "The user rejected your call.");
+        setActiveCall(null);
+        setCallStartedAt(null);
+        const permissionDenied =
+          data?.answer?.reason === "media_permission_denied";
+        setCallStatus(permissionDenied ? "failed" : "rejected");
+        showErrorRef.current(
+          permissionDenied ? "Call unavailable" : "Call rejected",
+          permissionDenied
+            ? "The other user needs to allow microphone/camera access."
+            : "The user rejected your call."
+        );
         return;
       }
 
       const resolvedCallType =
         data?.answer?.type === "video" ? "video" : "audio";
 
-      if (data?.answer?.sdp && peerConnectionRef.current) {
-        peerConnectionRef.current
-          .setRemoteDescription(new RTCSessionDescription(data.answer.sdp))
-          .catch((err) => {
-            console.error("Error setting remote answer description:", err);
-          });
+      try {
+        const pc = peerConnectionRef.current;
+        if (!data?.answer?.sdp || !pc) {
+          throw new Error("The other user returned an invalid call answer.");
+        }
+        await pc.setRemoteDescription(
+          new RTCSessionDescription(data.answer.sdp)
+        );
+        for (const candidate of pendingRemoteIceCandidatesRef.current) {
+          await pc.addIceCandidate(new RTCIceCandidate(candidate));
+        }
+        pendingRemoteIceCandidatesRef.current = [];
+        if (callIdRef.current !== data.callId) return;
+      } catch (err) {
+        if (callIdRef.current !== data.callId) return;
+        console.error("Error setting remote answer description:", err);
+        cleanupCallResources();
+        callIdRef.current = null;
+        setOutgoingCall(null);
+        setActiveCall(null);
+        callSignalingReadyRef.current = false;
+        pendingLocalIceCandidatesRef.current = [];
+        pendingRemoteIceCandidatesRef.current = [];
+        setCallStatus("failed");
+        showErrorRef.current(
+          "Call failed",
+          "Could not establish the connection. Please try again."
+        );
+        return;
       }
 
       setActiveCall({
+        callId: data.callId,
         participantId: data.answererId,
         participantName: data?.answerer?.name || "Unknown",
-        roomId: undefined,
+        roomId: data.roomId,
         callType: resolvedCallType,
       });
-      setCallStatus("connected");
-      setCallStartedAt(Date.now());
+      const peerConnected =
+        peerConnectionRef.current?.connectionState === "connected";
+      setCallStatus(peerConnected ? "connected" : "connecting");
+      setCallStartedAt(peerConnected ? Date.now() : null);
       setOutgoingCall(null);
       setIsMicMuted(false);
       setIsCameraEnabled(resolvedCallType === "video");
       setIsSpeakerEnabled(true);
-      successRef.current(
-        `${resolvedCallType === "video" ? "Video" : "Voice"} call connected`,
-        `Connected with ${data?.answerer?.name || "user"}`
-      );
     });
 
     newSocket.on("call_ice_candidate", async (data: any) => {
+      if (!data?.callId || data.callId !== callIdRef.current) return;
       try {
-        if (peerConnectionRef.current && data?.candidate) {
-          await peerConnectionRef.current.addIceCandidate(
-            new RTCIceCandidate(data.candidate)
-          );
+        const pc = peerConnectionRef.current;
+        if (!pc?.remoteDescription) {
+          pendingRemoteIceCandidatesRef.current.push(data.candidate);
+          return;
         }
+        await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
       } catch (err) {
         console.error("Error adding ICE candidate:", err);
       }
     });
 
     newSocket.on("call_end", (data: any) => {
+      if (!data?.callId || data.callId !== callIdRef.current) return;
       cleanupCallResources();
+      callIdRef.current = null;
+      callSignalingReadyRef.current = false;
+      pendingLocalIceCandidatesRef.current = [];
+      pendingRemoteIceCandidatesRef.current = [];
       setIncomingCall(null);
       setOutgoingCall(null);
       setActiveCall(null);
@@ -589,7 +686,16 @@ const ChatPage: React.FC = () => {
     });
 
     newSocket.on("call_error", (data: any) => {
+      if (data?.callId && data.callId !== callIdRef.current) return;
+      cleanupCallResources();
+      callIdRef.current = null;
+      callSignalingReadyRef.current = false;
+      pendingLocalIceCandidatesRef.current = [];
+      pendingRemoteIceCandidatesRef.current = [];
       setOutgoingCall(null);
+      setIncomingCall(null);
+      setActiveCall(null);
+      setCallStartedAt(null);
       setCallStatus("failed");
       showErrorRef.current("Call failed", data?.message || "Unable to start call.");
     });
@@ -625,11 +731,13 @@ const ChatPage: React.FC = () => {
       localStreamRef.current.getTracks().forEach((track) => track.stop());
       localStreamRef.current = null;
     }
+    setLocalMediaStream(null);
 
     if (remoteStreamRef.current) {
       remoteStreamRef.current.getTracks().forEach((track) => track.stop());
       remoteStreamRef.current = null;
     }
+    setRemoteMediaStream(null);
 
     if (localVideoRef.current) {
       localVideoRef.current.srcObject = null;
@@ -645,13 +753,47 @@ const ChatPage: React.FC = () => {
   };
 
   const getMediaStream = async (callType: "audio" | "video") => {
-    return navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: callType === "video",
-    });
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error(
+        "Calls require microphone access and a secure connection (HTTPS)."
+      );
+    }
+
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: callType === "video",
+      });
+    } catch (error) {
+      const errorName =
+        error && typeof error === "object" && "name" in error
+          ? String(error.name)
+          : "";
+
+      if (errorName === "NotAllowedError" || errorName === "SecurityError") {
+        throw new Error(
+          callType === "video"
+            ? "Allow microphone and camera access in your browser settings, then try again."
+            : "Allow microphone access in your browser settings, then try again."
+        );
+      }
+      if (errorName === "NotFoundError" || errorName === "DevicesNotFoundError") {
+        throw new Error(
+          callType === "video"
+            ? "A microphone and camera could not be found."
+            : "A microphone could not be found."
+        );
+      }
+      if (errorName === "NotReadableError" || errorName === "TrackStartError") {
+        throw new Error(
+          "Your microphone or camera is already in use by another application."
+        );
+      }
+      throw new Error("Could not access your microphone or camera.");
+    }
   };
 
-  const createPeerConnection = (recipientId: string) => {
+  const createPeerConnection = (recipientId: string, callId: string) => {
     const pc = new RTCPeerConnection({
       iceServers: [
         { urls: "stun:stun.l.google.com:19302" },
@@ -661,23 +803,60 @@ const ChatPage: React.FC = () => {
 
     pc.onicecandidate = (event) => {
       if (event.candidate && socket) {
+        const candidate = event.candidate.toJSON();
+        if (!callSignalingReadyRef.current) {
+          pendingLocalIceCandidatesRef.current.push(candidate);
+          return;
+        }
         socket.emit("call_ice_candidate", {
+          callId,
           recipientId,
-          candidate: event.candidate,
+          candidate,
         });
       }
     };
 
     pc.ontrack = (event) => {
-      const [stream] = event.streams;
+      const stream = event.streams[0] || remoteStreamRef.current || new MediaStream();
+      if (!event.streams[0] && !stream.getTracks().includes(event.track)) {
+        stream.addTrack(event.track);
+      }
       remoteStreamRef.current = stream;
+      setRemoteMediaStream(stream);
       if (remoteVideoRef.current) {
         remoteVideoRef.current.srcObject = stream;
-        remoteVideoRef.current.muted = !isSpeakerEnabled;
+        remoteVideoRef.current.muted = true;
       }
       if (remoteAudioRef.current) {
         remoteAudioRef.current.srcObject = stream;
-        remoteAudioRef.current.muted = !isSpeakerEnabled;
+        remoteAudioRef.current.muted = false;
+        void remoteAudioRef.current.play().catch(() => undefined);
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (callIdRef.current !== callId) return;
+      if (pc.connectionState === "connected") {
+        setCallStatus("connected");
+        setCallStartedAt((startedAt) => startedAt || Date.now());
+      } else if (pc.connectionState === "failed") {
+        socket?.emit("call_end", {
+          callId,
+          recipientId,
+          reason: "connection-failed",
+        });
+        cleanupCallResources();
+        callIdRef.current = null;
+        callSignalingReadyRef.current = false;
+        setIncomingCall(null);
+        setOutgoingCall(null);
+        setActiveCall(null);
+        setCallStartedAt(null);
+        setCallStatus("failed");
+        showErrorRef.current(
+          "Call failed",
+          "A connection could not be established. Please try again."
+        );
       }
     };
 
@@ -1694,15 +1873,26 @@ const ChatPage: React.FC = () => {
     const nextEnabled = !isSpeakerEnabled;
     setIsSpeakerEnabled(nextEnabled);
     if (remoteVideoRef.current) {
-      remoteVideoRef.current.muted = !nextEnabled;
+      remoteVideoRef.current.muted = true;
     }
     if (remoteAudioRef.current) {
       remoteAudioRef.current.muted = !nextEnabled;
+      if (nextEnabled) {
+        void remoteAudioRef.current.play().catch(() => undefined);
+      }
     }
   };
 
   const startCall = async (callType: "audio" | "video") => {
-    if (!socket || !currentRoom || currentRoom.type === "group") {
+    if (!socket?.connected) {
+      showErrorRef.current(
+        "Call unavailable",
+        "Reconnect to chat before starting a call."
+      );
+      return;
+    }
+
+    if (!currentRoom || currentRoom.type === "group") {
       showErrorRef.current(
         "Call unavailable",
         "Calling is currently supported for one-to-one chats only."
@@ -1716,75 +1906,146 @@ const ChatPage: React.FC = () => {
       return;
     }
 
+    const callId = crypto.randomUUID();
+
     try {
       cleanupCallResources();
+      callIdRef.current = callId;
+      callSignalingReadyRef.current = false;
+      pendingLocalIceCandidatesRef.current = [];
+      pendingRemoteIceCandidatesRef.current = [];
       setCallStatus("calling");
       setCallStartedAt(null);
       setIsMicMuted(false);
       setIsCameraEnabled(callType === "video");
       setIsSpeakerEnabled(true);
+      setOutgoingCall({
+        callId,
+        recipientId: participant._id,
+        recipientName: participant.name,
+        roomId: currentRoom._id,
+        callType,
+        status: "calling",
+      });
 
       const localStream = await getMediaStream(callType);
+      if (callIdRef.current !== callId) {
+        localStream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       localStreamRef.current = localStream;
+      setLocalMediaStream(localStream);
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = localStream;
       }
 
-      const pc = createPeerConnection(participant._id);
+      const pc = createPeerConnection(participant._id, callId);
       localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
 
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
+      if (callIdRef.current !== callId) return;
 
-      socket.emit("call_offer", {
-        recipientId: participant._id,
-        offer: {
-          type: callType,
-          sdp: offer,
-          timestamp: Date.now(),
-        },
-        roomId: currentRoom._id,
+      const acknowledgement = await new Promise<{
+        success: boolean;
+        message?: string;
+      }>((resolve, reject) => {
+        const timer = window.setTimeout(
+          () => reject(new Error("The call request timed out.")),
+          15000
+        );
+        socket.emit(
+          "call_offer",
+          {
+            callId,
+            recipientId: participant._id,
+            offer: {
+              type: callType,
+              sdp: offer,
+              timestamp: Date.now(),
+            },
+            roomId: currentRoom._id,
+          },
+          (response: { success?: boolean; message?: string }) => {
+            window.clearTimeout(timer);
+            if (response?.success) {
+              resolve({ success: true });
+            } else {
+              reject(new Error(response?.message || "The call could not be placed."));
+            }
+          }
+        );
+      });
+      if (!acknowledgement.success || callIdRef.current !== callId) {
+        if (acknowledgement.success) {
+          socket.emit("call_end", {
+            callId,
+            recipientId: participant._id,
+            reason: "cancelled",
+          });
+        }
+        return;
+      }
+
+      callSignalingReadyRef.current = true;
+      const localCandidates = pendingLocalIceCandidatesRef.current.splice(0);
+      localCandidates.forEach((candidate) => {
+        socket.emit("call_ice_candidate", {
+          callId,
+          recipientId: participant._id,
+          candidate,
+        });
       });
       sendCallLogMessage(
         `📞 Started ${callType === "video" ? "video" : "voice"} call with ${participant.name}`
       );
     } catch (err) {
+      if (callIdRef.current !== callId) return;
       console.error("Error starting call:", err);
       cleanupCallResources();
+      callIdRef.current = null;
+      callSignalingReadyRef.current = false;
+      pendingLocalIceCandidatesRef.current = [];
+      pendingRemoteIceCandidatesRef.current = [];
+      setOutgoingCall(null);
       setCallStatus("failed");
       showErrorRef.current(
         "Call unavailable",
-        "Could not access microphone/camera. Please check permissions."
+        err instanceof Error
+          ? err.message
+          : "Could not access microphone/camera. Please check permissions."
       );
-      return;
     }
-
-    setOutgoingCall({
-      recipientId: participant._id,
-      recipientName: participant.name,
-      roomId: currentRoom._id,
-      callType,
-      status: "calling",
-    });
   };
 
   const acceptIncomingCall = async () => {
-    if (!socket || !incomingCall) return;
+    if (!socket?.connected || !incomingCall) return;
 
     try {
       cleanupCallResources();
+      callIdRef.current = incomingCall.callId;
+      callSignalingReadyRef.current = true;
+      pendingLocalIceCandidatesRef.current = [];
       setCallStatus("connecting");
       setIsMicMuted(false);
       setIsCameraEnabled(incomingCall.callType === "video");
       setIsSpeakerEnabled(true);
 
       const localStream = await getMediaStream(incomingCall.callType);
+      if (callIdRef.current !== incomingCall.callId) {
+        localStream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       localStreamRef.current = localStream;
+      setLocalMediaStream(localStream);
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = localStream;
       }
 
-      const pc = createPeerConnection(incomingCall.callerId);
+      const pc = createPeerConnection(
+        incomingCall.callerId,
+        incomingCall.callId
+      );
       localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
 
       if (incomingCall.offer?.sdp) {
@@ -1792,11 +2053,18 @@ const ChatPage: React.FC = () => {
           new RTCSessionDescription(incomingCall.offer.sdp)
         );
       }
+      if (callIdRef.current !== incomingCall.callId) return;
+      for (const candidate of pendingRemoteIceCandidatesRef.current) {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      }
+      pendingRemoteIceCandidatesRef.current = [];
 
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
+      if (callIdRef.current !== incomingCall.callId) return;
 
       socket.emit("call_answer", {
+        callId: incomingCall.callId,
         callerId: incomingCall.callerId,
         answer: {
           accepted: true,
@@ -1806,23 +2074,45 @@ const ChatPage: React.FC = () => {
         },
       });
     } catch (err) {
+      if (callIdRef.current !== incomingCall.callId) return;
       console.error("Error accepting call:", err);
+      socket.emit("call_answer", {
+        callId: incomingCall.callId,
+        callerId: incomingCall.callerId,
+        answer: {
+          accepted: false,
+          type: incomingCall.callType,
+          reason: "media_permission_denied",
+          timestamp: Date.now(),
+        },
+      });
       cleanupCallResources();
+      callIdRef.current = null;
+      callSignalingReadyRef.current = false;
+      pendingLocalIceCandidatesRef.current = [];
+      pendingRemoteIceCandidatesRef.current = [];
+      setIncomingCall(null);
+      setCallStatus("failed");
       showErrorRef.current(
         "Unable to accept call",
-        "Please check microphone/camera permissions and try again."
+        err instanceof Error
+          ? err.message
+          : "Please check microphone/camera permissions and try again."
       );
       return;
     }
 
     setActiveCall({
+      callId: incomingCall.callId,
       participantId: incomingCall.callerId,
       participantName: incomingCall.callerName,
       roomId: incomingCall.roomId,
       callType: incomingCall.callType,
     });
-    setCallStatus("connected");
-    setCallStartedAt(Date.now());
+    const peerConnected =
+      peerConnectionRef.current?.connectionState === "connected";
+    setCallStatus(peerConnected ? "connected" : "connecting");
+    setCallStartedAt(peerConnected ? Date.now() : null);
     sendCallLogMessage(
       `✅ Accepted ${incomingCall.callType === "video" ? "video" : "voice"} call from ${incomingCall.callerName}`
     );
@@ -1833,6 +2123,7 @@ const ChatPage: React.FC = () => {
     if (!socket || !incomingCall) return;
 
     socket.emit("call_answer", {
+      callId: incomingCall.callId,
       callerId: incomingCall.callerId,
       answer: {
         accepted: false,
@@ -1841,17 +2132,20 @@ const ChatPage: React.FC = () => {
       },
     });
 
+    cleanupCallResources();
     sendCallLogMessage(
       `❌ Rejected ${incomingCall.callType === "video" ? "video" : "voice"} call from ${incomingCall.callerName}`
     );
 
     setIncomingCall(null);
+    callIdRef.current = null;
+    callSignalingReadyRef.current = false;
+    pendingLocalIceCandidatesRef.current = [];
+    pendingRemoteIceCandidatesRef.current = [];
     setCallStatus("rejected");
   };
 
   const endCurrentCall = () => {
-    if (!socket) return;
-
     const duration = formatCallDuration(callStartedAt);
 
     const recipientId =
@@ -1859,14 +2153,19 @@ const ChatPage: React.FC = () => {
       outgoingCall?.recipientId ||
       incomingCall?.callerId;
 
-    if (recipientId) {
+    if (socket && recipientId && callIdRef.current) {
       socket.emit("call_end", {
+        callId: callIdRef.current,
         recipientId,
         reason: "ended",
       });
     }
 
     cleanupCallResources();
+    callIdRef.current = null;
+    callSignalingReadyRef.current = false;
+    pendingLocalIceCandidatesRef.current = [];
+    pendingRemoteIceCandidatesRef.current = [];
     setIncomingCall(null);
     setOutgoingCall(null);
     setActiveCall(null);
@@ -2383,7 +2682,20 @@ const ChatPage: React.FC = () => {
                   size="sm"
                   variant="ghost"
                   onClick={() => startCall("audio")}
-                  disabled={!!activeCall || !!outgoingCall}
+                  disabled={
+                    !isConnected ||
+                    currentRoom.type === "group" ||
+                    !!activeCall ||
+                    !!outgoingCall ||
+                    !!incomingCall
+                  }
+                  title={
+                    !isConnected
+                      ? "Reconnect to chat to place a call"
+                      : currentRoom.type === "group"
+                        ? "Calls are available in one-to-one chats"
+                        : "Start an audio call"
+                  }
                 >
                   <Phone className="w-4 h-4" />
                 </Button>
@@ -2391,7 +2703,20 @@ const ChatPage: React.FC = () => {
                   size="sm"
                   variant="ghost"
                   onClick={() => startCall("video")}
-                  disabled={!!activeCall || !!outgoingCall}
+                  disabled={
+                    !isConnected ||
+                    currentRoom.type === "group" ||
+                    !!activeCall ||
+                    !!outgoingCall ||
+                    !!incomingCall
+                  }
+                  title={
+                    !isConnected
+                      ? "Reconnect to chat to place a call"
+                      : currentRoom.type === "group"
+                        ? "Calls are available in one-to-one chats"
+                        : "Start a video call"
+                  }
                 >
                   <Video className="w-4 h-4" />
                 </Button>
@@ -2843,12 +3168,23 @@ const ChatPage: React.FC = () => {
             <p className="text-sm text-muted-foreground mt-1">
               {incomingCall.callerName} is calling you ({incomingCall.callType})
             </p>
-            <p className="text-xs text-amber-600 mt-1 font-medium">Status: ringing</p>
+            <p className="text-xs text-amber-600 mt-1 font-medium">
+              Status: {callStatus === "connecting" ? "checking permissions..." : callStatus}
+            </p>
             <div className="mt-4 flex gap-2 justify-end">
-              <Button variant="outline" onClick={rejectIncomingCall}>
+              <Button
+                variant="outline"
+                onClick={rejectIncomingCall}
+                disabled={callStatus === "connecting"}
+              >
                 Reject
               </Button>
-              <Button onClick={acceptIncomingCall}>Accept</Button>
+              <Button
+                onClick={acceptIncomingCall}
+                disabled={callStatus === "connecting"}
+              >
+                {callStatus === "connecting" ? "Connecting..." : "Accept"}
+              </Button>
             </div>
           </div>
         </div>

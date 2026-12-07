@@ -8,6 +8,7 @@ class SocketHandler {
     this.connectedUsers = new Map(); // userId -> socket
     this.userRooms = new Map(); // userId -> roomId
     this.rooms = new Map(); // roomId -> { users: Set, type: string }
+    this.callSessions = new Map();
   }
 
   hasUserId(list, userId) {
@@ -158,8 +159,8 @@ class SocketHandler {
     });
 
     // Handle video call signaling
-    socket.on("call_offer", (data) => {
-      this.handleCallOffer(socket, data);
+    socket.on("call_offer", (data, acknowledge) => {
+      this.handleCallOffer(socket, data, acknowledge);
     });
 
     socket.on("call_answer", (data) => {
@@ -250,6 +251,12 @@ class SocketHandler {
 
     logger.info(`User disconnected: ${user.name} (${userId})`);
 
+    for (const [callId, call] of this.callSessions) {
+      if (call.callerId === userId || call.recipientId === userId) {
+        this.closeCallSession(callId, "disconnected");
+      }
+    }
+
     // Remove from connected users
     this.connectedUsers.delete(userId);
 
@@ -299,110 +306,263 @@ class SocketHandler {
     }
   }
 
-  // Handle video call signaling
-  async handleCallOffer(socket, data) {
-    const { recipientId, offer, roomId } = data;
+  async authorizeCall(userId, peerId, roomId) {
+    if (
+      !userId ||
+      !peerId ||
+      userId === peerId ||
+      typeof roomId !== "string"
+    ) {
+      return null;
+    }
+
+    const chatRoom = await ChatRoom.findById(roomId);
+    if (
+      !chatRoom ||
+      chatRoom.isActive === false ||
+      chatRoom.type !== "direct" ||
+      chatRoom.participants?.length !== 2 ||
+      !this.hasUserId(chatRoom.participants, userId) ||
+      !this.hasUserId(chatRoom.participants, peerId) ||
+      (await this.isBlockedBetweenUsers(userId, peerId))
+    ) {
+      return null;
+    }
+
+    const [user, peer] = await Promise.all([
+      User.findById(userId).select(
+        "friends followers following isActive preferences.privacy.allowMessages"
+      ),
+      User.findById(peerId).select(
+        "friends followers following isActive preferences.privacy.allowMessages"
+      ),
+    ]);
+
+    if (
+      !user ||
+      !peer ||
+      user.isActive === false ||
+      peer.isActive === false ||
+      !this.canMessageUser(user, peer) ||
+      !this.canMessageUser(peer, user)
+    ) {
+      return null;
+    }
+
+    return chatRoom;
+  }
+
+  emitCallError(socket, message, acknowledge, callId) {
+    const response = { success: false, message, callId };
+    if (typeof acknowledge === "function") {
+      acknowledge(response);
+    } else {
+      socket.emit("call_error", response);
+    }
+  }
+
+  getCallPeer(call, userId) {
+    if (call.callerId === userId) return call.recipientId;
+    if (call.recipientId === userId) return call.callerId;
+    return null;
+  }
+
+  closeCallSession(callId, reason, senderId = null) {
+    const call = this.callSessions.get(callId);
+    if (!call) return;
+
+    clearTimeout(call.timeout);
+    this.callSessions.delete(callId);
+
+    const recipients = senderId
+      ? [this.getCallPeer(call, senderId)]
+      : [call.callerId, call.recipientId];
+    recipients.filter(Boolean).forEach((recipientId) => {
+      this.io.to(`user:${recipientId}`).emit("call_end", {
+        callId,
+        senderId: senderId || null,
+        reason,
+      });
+    });
+  }
+
+  async handleCallOffer(socket, data, acknowledge) {
+    const { callId, recipientId, offer, roomId } = data || {};
     const { userId, user } = socket;
+    const validOffer =
+      typeof callId === "string" &&
+      callId.length <= 100 &&
+      (offer?.type === "audio" || offer?.type === "video") &&
+      offer?.sdp?.type === "offer" &&
+      typeof offer.sdp.sdp === "string";
+
+    if (!validOffer) {
+      this.emitCallError(socket, "Invalid call offer.", acknowledge, callId);
+      return;
+    }
 
     try {
-      if (await this.isBlockedBetweenUsers(userId, recipientId)) {
-        socket.emit("call_error", {
-          message:
-            "Cannot place call because one of you has blocked the other",
-        });
+      const chatRoom = await this.authorizeCall(userId, recipientId, roomId);
+      if (!chatRoom) {
+        this.emitCallError(
+          socket,
+          "Calls are not permitted for this conversation.",
+          acknowledge,
+          callId
+        );
         return;
       }
 
-      const recipientSocket = this.connectedUsers.get(recipientId);
-      if (recipientSocket) {
-        recipientSocket.emit("call_offer", {
-          callerId: userId,
-          caller: {
-            id: user.id,
-            name: user.name,
-            avatar: user.avatar,
-          },
-          offer,
-          roomId,
-        });
+      const recipientSockets = this.io.sockets.adapter.rooms.get(
+        `user:${recipientId}`
+      );
+      if (!recipientSockets?.size) {
+        this.emitCallError(
+          socket,
+          "This user is currently offline.",
+          acknowledge,
+          callId
+        );
+        return;
+      }
+
+      const userIsBusy = Array.from(this.callSessions.values()).some(
+        (call) =>
+          call.callerId === userId ||
+          call.recipientId === userId ||
+          call.callerId === recipientId ||
+          call.recipientId === recipientId
+      );
+      if (userIsBusy || this.callSessions.has(callId)) {
+        this.emitCallError(
+          socket,
+          "One of the users is already in a call.",
+          acknowledge,
+          callId
+        );
+        return;
+      }
+
+      const call = {
+        callId,
+        callerId: userId,
+        recipientId,
+        roomId: chatRoom._id.toString(),
+        callType: offer.type,
+        status: "ringing",
+        timeout: null,
+      };
+      call.timeout = setTimeout(() => {
+        this.closeCallSession(callId, "missed");
+      }, 60_000);
+      call.timeout.unref?.();
+      this.callSessions.set(callId, call);
+
+      this.io.to(`user:${recipientId}`).emit("call_offer", {
+        callId,
+        callerId: userId,
+        caller: {
+          id: user.id,
+          name: user.name,
+          avatar: user.avatar,
+        },
+        offer,
+        roomId: call.roomId,
+      });
+      if (typeof acknowledge === "function") {
+        acknowledge({ success: true, callId });
       }
     } catch (error) {
       logger.error("Error handling call offer:", error);
-      socket.emit("call_error", { message: "Failed to place call" });
+      this.emitCallError(socket, "Failed to place call.", acknowledge, callId);
     }
   }
 
   async handleCallAnswer(socket, data) {
-    const { callerId, answer } = data;
+    const { callId, callerId, answer } = data || {};
     const { userId, user } = socket;
+    const call = this.callSessions.get(callId);
+
+    if (
+      !call ||
+      call.status !== "ringing" ||
+      call.callerId !== callerId ||
+      call.recipientId !== userId ||
+      (answer?.accepted !== false &&
+        (answer?.accepted !== true ||
+          answer?.type !== call.callType ||
+          answer?.sdp?.type !== "answer" ||
+          typeof answer.sdp.sdp !== "string"))
+    ) {
+      socket.emit("call_error", { callId, message: "Invalid call response." });
+      return;
+    }
 
     try {
-      if (await this.isBlockedBetweenUsers(userId, callerId)) {
+      if (!(await this.authorizeCall(call.callerId, call.recipientId, call.roomId))) {
+        this.closeCallSession(callId, "permission-denied");
         socket.emit("call_error", {
-          message:
-            "Cannot answer call because one of you has blocked the other",
+          callId,
+          message: "Calls are no longer permitted for this conversation.",
         });
         return;
       }
 
-      const callerSocket = this.connectedUsers.get(callerId);
-      if (callerSocket) {
-        callerSocket.emit("call_answer", {
+      if (answer.accepted === false) {
+        this.io.to(`user:${callerId}`).emit("call_answer", {
+          callId,
           answererId: userId,
-          answerer: {
-            id: user.id,
-            name: user.name,
-            avatar: user.avatar,
-          },
+          answerer: { id: user.id, name: user.name, avatar: user.avatar },
           answer,
         });
+        clearTimeout(call.timeout);
+        this.callSessions.delete(callId);
+        return;
       }
+
+      clearTimeout(call.timeout);
+      call.timeout = null;
+      call.status = "connected";
+      this.io.to(`user:${callerId}`).emit("call_answer", {
+        callId,
+        answererId: userId,
+        answerer: { id: user.id, name: user.name, avatar: user.avatar },
+        roomId: call.roomId,
+        answer,
+      });
     } catch (error) {
       logger.error("Error handling call answer:", error);
-      socket.emit("call_error", { message: "Failed to answer call" });
+      socket.emit("call_error", { callId, message: "Failed to answer call." });
     }
   }
 
-  async handleCallIceCandidate(socket, data) {
-    const { recipientId, candidate } = data;
+  handleCallIceCandidate(socket, data) {
+    const { callId, recipientId, candidate } = data || {};
     const { userId } = socket;
-
-    try {
-      if (await this.isBlockedBetweenUsers(userId, recipientId)) {
-        return;
-      }
-
-      const recipientSocket = this.connectedUsers.get(recipientId);
-      if (recipientSocket) {
-        recipientSocket.emit("call_ice_candidate", {
-          senderId: userId,
-          candidate,
-        });
-      }
-    } catch (error) {
-      logger.error("Error handling ICE candidate:", error);
+    const call = this.callSessions.get(callId);
+    if (
+      !call ||
+      this.getCallPeer(call, userId) !== recipientId ||
+      !candidate ||
+      typeof candidate.candidate !== "string"
+    ) {
+      return;
     }
+
+    this.io.to(`user:${recipientId}`).emit("call_ice_candidate", {
+      callId,
+      senderId: userId,
+      candidate,
+    });
   }
 
-  async handleCallEnd(socket, data) {
-    const { recipientId, reason } = data;
+  handleCallEnd(socket, data) {
+    const { callId, recipientId, reason = "ended" } = data || {};
     const { userId } = socket;
+    const call = this.callSessions.get(callId);
+    if (!call || this.getCallPeer(call, userId) !== recipientId) return;
 
-    try {
-      if (await this.isBlockedBetweenUsers(userId, recipientId)) {
-        return;
-      }
-
-      const recipientSocket = this.connectedUsers.get(recipientId);
-      if (recipientSocket) {
-        recipientSocket.emit("call_end", {
-          senderId: userId,
-          reason,
-        });
-      }
-    } catch (error) {
-      logger.error("Error handling call end:", error);
-    }
+    this.closeCallSession(callId, reason, userId);
   }
 
   // Handle room management
